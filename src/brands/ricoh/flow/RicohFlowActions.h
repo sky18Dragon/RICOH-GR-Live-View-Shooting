@@ -35,6 +35,7 @@ struct RicohFlowActions {
     void (*applyFreshWifiCredentials)() = nullptr;
     bool (*connectFreshWifiFromProfile)() = nullptr;
     void (*onFreshWifiConnected)() = nullptr;
+    void (*onFreshWifiConnectFailed)() = nullptr;
 
     void (*showStartingLiveView)() = nullptr;
     bool (*openLiveView)() = nullptr;
@@ -78,6 +79,7 @@ struct RicohFlowActions {
     uint32_t (*lastCameraRecoveryAt)() = nullptr;
     void (*setLastCameraRecoveryAt)(uint32_t timestampMs) = nullptr;
     bool liveviewEnabled = true;
+    bool allowBleRemoteWithoutWifiCredentials = false;
     uint8_t wifiOpenAttempts = 0;
     uint32_t retryDelayMs = 0;
     uint32_t bleScanRetryIntervalMs = 0;

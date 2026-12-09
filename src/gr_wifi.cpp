@@ -327,7 +327,11 @@ bool GrWifi::connectTo(const char* ssid, const char* password, const char* bssid
       lastBeginMs = millis();
     }
     yield();
+#ifdef RVF_CARDPUTER_ADV
+    delay(guard != nullptr ? 25 : 100);
+#else
     delay(100);
+#endif
   }
 
   _lastStatus = WiFi.status();

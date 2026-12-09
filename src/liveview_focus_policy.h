@@ -56,11 +56,11 @@ inline bool formatLiveviewFocusSettingBody(char* dest, size_t destSize, const ch
 // proven center in a 0-1000 space.
 constexpr const char* LIVEVIEW_SHOOT_AF_ON_BODY = "af=on&pos=50,50";
 
-inline bool formatLiveviewShootAfOnBody(char* dest, size_t destSize) {
-  if (dest == nullptr || destSize < 24) {
+inline bool formatLiveviewShootAfOnBody(char* dest, size_t destSize, unsigned x = 50, unsigned y = 50) {
+  if (dest == nullptr || destSize < 24 || x > 100 || y > 100) {
     return false;
   }
-  const int written = snprintf(dest, destSize, "%s", LIVEVIEW_SHOOT_AF_ON_BODY);
+  const int written = snprintf(dest, destSize, "af=on&pos=%u,%u", x, y);
   return written > 0 && static_cast<size_t>(written) < destSize;
 }
 

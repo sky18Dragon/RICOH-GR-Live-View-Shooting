@@ -223,6 +223,22 @@ void testPairingGuideListsRegistryModelsInOrder() {
   TEST_ASSERT_EQUAL_UINT32(1, guide.selectedIndex());
 }
 
+void testKeyboardCanSelectPreviousAndConfirmCamera() {
+  rvf::PairingGuide guide;
+  guide.activate(rvf::cameraModelAt(0).id);
+  rvf::ButtonEvents input;
+  input.menuCommand = rvf::UserCommand::Up;
+  guide.handle(input);
+  TEST_ASSERT_EQUAL_UINT32(rvf::cameraModelCount() - 1, guide.selectedIndex());
+  input.menuCommand = rvf::UserCommand::Down;
+  guide.handle(input);
+  TEST_ASSERT_EQUAL_UINT32(0, guide.selectedIndex());
+  input.menuCommand = rvf::UserCommand::Confirm;
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(rvf::PairingGuideAction::Confirmed),
+                        static_cast<int>(guide.handle(input)));
+  TEST_ASSERT_FALSE(guide.active());
+}
+
 void testPairingGuideConsumesLongBWithoutResettingOrSelecting() {
   rvf::PairingGuide guide;
   guide.activate();
@@ -515,6 +531,7 @@ int main() {
   RUN_TEST(testWifiProvisioningOverridesPairingAndPropagatesPortalDetails);
   RUN_TEST(testPairingGuideUsesBToSelectAndAToConfirm);
   RUN_TEST(testPairingGuideListsRegistryModelsInOrder);
+  RUN_TEST(testKeyboardCanSelectPreviousAndConfirmCamera);
   RUN_TEST(testPairingGuideConsumesLongBWithoutResettingOrSelecting);
   RUN_TEST(testPairingSelectionRejectsTheOtherProtocolGeneration);
   RUN_TEST(testOrientationRequiresStableCandidate);

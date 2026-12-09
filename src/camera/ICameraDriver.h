@@ -25,6 +25,11 @@ struct PreviewRenderResult {
     int height = 0;
 };
 
+struct PreviewFocusPoint {
+    uint8_t x = 50;
+    uint8_t y = 50;
+};
+
 // What the camera driver needs from the device it runs on: screen, buttons
 // and model selection. The driver never touches display or input directly.
 class ICameraHost {
@@ -51,6 +56,7 @@ public:
     virtual void onManualWake() = 0;
     virtual void onPairingResetStarted() = 0;
     virtual void releaseLiveViewLock() = 0;
+    virtual void onPreviewSetupFailed() = 0;
 
     virtual PreviewRenderResult renderPreviewFrame(const uint8_t* data, size_t len) = 0;
 };
@@ -80,6 +86,7 @@ struct CameraStatus {
     const char* provisioningSsid = nullptr;
     const char* provisioningPassword = nullptr;
     const char* provisioningUrl = nullptr;
+    const char* previewSetupError = nullptr;
 };
 
 // One camera brand/model family. The app expresses intent (preview wanted,
@@ -109,6 +116,8 @@ public:
     virtual bool confirmModel(CameraModelId model) = 0;
     virtual void resetPairing() = 0;
     virtual void shoot() = 0;
+    virtual bool supportsPreviewFocusPoint() const { return false; }
+    virtual void shootAt(PreviewFocusPoint) { shoot(); }
     virtual void shutdown() = 0;
 
     // Wi-Fi provisioning portal for cameras without BLE.

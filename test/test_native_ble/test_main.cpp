@@ -398,6 +398,36 @@ void testPasskeyCanMoveWithBAndSubmitWithLongA() {
   TEST_ASSERT_EQUAL_INT32(0, entry.code());
 }
 
+void testTypedPasskeyRequiresSixDigitsAndSupportsCorrection() {
+  PasskeyButtonEntry entry;
+  entry.start(100, 1000);
+  TEST_ASSERT_FALSE(entry.eraseDigit());
+  TEST_ASSERT_FALSE(entry.typeDigit(10));
+  TEST_ASSERT_TRUE(entry.typeDigit(0));
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(PasskeyEntryStatus::Editing),
+                        static_cast<int>(entry.submitTyped()));
+  for (uint8_t digit = 1; digit <= 5; ++digit) {
+    TEST_ASSERT_TRUE(entry.typeDigit(digit));
+  }
+  TEST_ASSERT_FALSE(entry.typeDigit(6));
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(PasskeyEntryStatus::Editing),
+                        static_cast<int>(entry.status(800)));
+  TEST_ASSERT_EQUAL_UINT32(300, entry.remainingMs(800));
+  TEST_ASSERT_TRUE(entry.eraseDigit());
+  TEST_ASSERT_TRUE(entry.typeDigit(9));
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(PasskeyEntryStatus::Complete),
+                        static_cast<int>(entry.submitTyped()));
+  TEST_ASSERT_EQUAL_INT32(12349, entry.code());
+  TEST_ASSERT_FALSE(entry.eraseDigit());
+
+  entry.start(100, 1000);
+  for (uint8_t digit = 0; digit < 6; ++digit) {
+    TEST_ASSERT_TRUE(entry.typeDigit(digit));
+  }
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(PasskeyEntryStatus::TimedOut),
+                        static_cast<int>(entry.status(1100)));
+}
+
 }  // namespace
 
 int main() {
@@ -418,6 +448,7 @@ int main() {
   RUN_TEST(testPasskeySerialCollectorCompletesWithoutLoggingValue);
   RUN_TEST(testPasskeyButtonEntryCompletesResetsAndTimesOut);
   RUN_TEST(testPasskeyButtonEntryReportsRemainingTime);
+  RUN_TEST(testTypedPasskeyRequiresSixDigitsAndSupportsCorrection);
   RUN_TEST(testPasskeyCanMoveWithBAndSubmitWithLongA);
   RUN_TEST(testLockedBindingRejectsNewPairingAndOtherCameras);
   RUN_TEST(testPairingBindingAcceptsFirstValidCandidateWithoutStoredIdentity);

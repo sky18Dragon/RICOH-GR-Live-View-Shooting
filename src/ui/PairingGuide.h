@@ -28,7 +28,7 @@ public:
     PairingGuideAction handle(const ButtonEvents& events) {
         if (!_active) return PairingGuideAction::None;
 
-        if (events.buttonADown) {
+        if (events.buttonADown || events.menuCommand == UserCommand::Confirm) {
             _active = false;
             return PairingGuideAction::Confirmed;
         }
@@ -36,7 +36,12 @@ public:
         // ButtonInput resolves a B single/double click into these raw events.
         // Inside the guide both mean exactly one model-selection step. A long
         // B press emits resetPairing and is deliberately consumed as no-op.
-        if (events.buttonBClicked || events.buttonBDoubleClicked) {
+        if (events.menuCommand == UserCommand::Up || events.menuCommand == UserCommand::Left) {
+            _selectedIndex = (_selectedIndex + cameraModelCount() - 1) % cameraModelCount();
+            return PairingGuideAction::SelectionChanged;
+        }
+        if (events.menuCommand == UserCommand::Down || events.menuCommand == UserCommand::Right || events.buttonBClicked ||
+            events.buttonBDoubleClicked) {
             _selectedIndex = (_selectedIndex + 1) % cameraModelCount();
             return PairingGuideAction::SelectionChanged;
         }

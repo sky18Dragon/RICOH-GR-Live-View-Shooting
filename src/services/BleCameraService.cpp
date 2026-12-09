@@ -318,14 +318,15 @@ bool BleCameraService::consumePowerOffNotification() {
     return notified;
 }
 
-Result BleCameraService::waitForWifiCredentials(RicohBleWifiCredentials& credentials, uint32_t timeoutMs) {
+Result BleCameraService::waitForWifiCredentials(RicohBleWifiCredentials& credentials, uint32_t timeoutMs,
+                                                RicohBleClient::ServiceCallback shouldCancel) {
     Result ready = requireClient("waitForWifiCredentials");
     if (ready.failed()) {
         credentials = RicohBleWifiCredentials{};
         publish(AppEventType::ErrorRaised, static_cast<int>(ready.code), "waitForWifiCredentials");
         return ready;
     }
-    if (!_client->waitForWifiCredentials(credentials, timeoutMs)) {
+    if (!_client->waitForWifiCredentials(credentials, timeoutMs, shouldCancel)) {
         publish(AppEventType::ErrorRaised, static_cast<int>(ErrorCode::Timeout), "waitForWifiCredentials");
         return Result::failure(ErrorCode::Timeout, _client->lastError());
     }

@@ -22,7 +22,7 @@ public:
   // POST /v1/camera/shoot with form body af=on&pos=50,50. GR IIIx v1.60
   // parses those keys in the body; an empty body defaults to af=off.
   // GR III rejects the same fields as query parameters.
-  bool shoot(uint32_t timeoutMs);
+  bool shoot(uint32_t timeoutMs, unsigned x = 50, unsigned y = 50);
   // PUT /v1/params/lens with body focusSetting=<enum>. Must run before
   // GET /v1/liveview so it does not share the MJPEG keep-alive.
   bool setFocusSetting(const char* setting, uint32_t timeoutMs);

@@ -41,8 +41,12 @@ bool startsWith(const std::string& text, const char* prefix) {
   return text.compare(0, std::strlen(prefix), prefix) == 0;
 }
 
+bool validSsidLength(const std::string& text) {
+  return !text.empty() && text.size() <= 32;
+}
+
 bool looksLikeSsid(const std::string& text) {
-  if (text.empty() || text.size() > 32) {
+  if (!validSsidLength(text)) {
     return false;
   }
   const std::string upper = upperCopy(text);
@@ -249,9 +253,10 @@ void mergeGr4CredentialValue(RicohWifiCredentials& out, const char* label, const
   }
 
   const std::string text = gr4PrintableText(data);
+  const bool ssidHandle = std::strcmp(label, "ssid") == 0;
   if (!text.empty()) {
     std::string value = gr4MaybeQuotedValue(text, "ssid");
-    if (looksLikeSsid(value)) {
+    if (ssidHandle ? validSsidLength(value) : looksLikeSsid(value)) {
       out.ssid = value;
     }
 
@@ -273,7 +278,8 @@ void mergeGr4CredentialValue(RicohWifiCredentials& out, const char* label, const
     }
   }
 
-  if (std::strcmp(label, "ssid") == 0 && out.ssid.empty() && looksLikeSsid(text)) {
+  // On the verified SSID handle, accept the network name configured in GR WORLD.
+  if (ssidHandle && out.ssid.empty() && validSsidLength(text)) {
     out.ssid = text;
   } else if (std::strcmp(label, "passphrase") == 0 && out.passphrase.empty()) {
     if (!text.empty()) {

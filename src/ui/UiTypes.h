@@ -4,6 +4,29 @@
 
 namespace rvf {
 
+struct PreviewRect {
+    int x;
+    int y;
+    int width;
+    int height;
+};
+
+enum class PreviewOverlayMode : uint8_t {
+    Guides,
+    Full,
+    Clean,
+};
+
+inline PreviewRect fitPreviewRect(int areaWidth, int areaHeight, int imageWidth, int imageHeight) {
+    int width = areaWidth;
+    int height = areaWidth * imageHeight / imageWidth;
+    if (height > areaHeight) {
+        height = areaHeight;
+        width = areaHeight * imageWidth / imageHeight;
+    }
+    return {(areaWidth - width) / 2, (areaHeight - height) / 2, width, height};
+}
+
 enum class UiOrientation : uint8_t {
     Portrait,
     Landscape,

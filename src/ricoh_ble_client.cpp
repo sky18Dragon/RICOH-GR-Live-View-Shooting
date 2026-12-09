@@ -584,7 +584,8 @@ int handleReadCallback(uint16_t, const ble_gatt_error* error, ble_gatt_attr* att
   return 0;
 }
 
-bool readHandleOnce(NimBLEClient* client, uint16_t handle, bool longRead, std::vector<uint8_t>& value, String& errorOut) {
+bool readHandleOnce(NimBLEClient* client, uint16_t handle, bool longRead, std::vector<uint8_t>& value,
+                    String& errorOut, RicohBleClient::ServiceCallback shouldCancel, bool& cancelled) {
   if (client == nullptr || !client->isConnected()) {
     errorOut = "BLE not connected";
     return false;
@@ -594,6 +595,7 @@ bool readHandleOnce(NimBLEClient* client, uint16_t handle, bool longRead, std::v
   ReadContext* ctx = new (std::nothrow) ReadContext();
   if (ctx == nullptr) {
     errorOut = "No memory for BLE read";
+    logBleHeapOnResourceError("GATT read");
     return false;
   }
 
@@ -609,6 +611,9 @@ bool readHandleOnce(NimBLEClient* client, uint16_t handle, bool longRead, std::v
 
   const uint32_t startMs = millis();
   while (!ctx->done && (millis() - startMs) < HANDLE_READ_TIMEOUT_MS) {
+    // Let the in-flight ATT operation finish even when the user cancels
+    // preview. The cancellation suppresses further reads in this session.
+    if (!cancelled && shouldCancel != nullptr) cancelled = shouldCancel();
     delay(10);
     yield();
   }
@@ -634,17 +639,19 @@ bool readHandleOnce(NimBLEClient* client, uint16_t handle, bool longRead, std::v
   return false;
 }
 
-bool readHandleWithResponse(NimBLEClient* client, uint16_t handle, std::vector<uint8_t>& value, String& errorOut) {
-  if (readHandleOnce(client, handle, true, value, errorOut)) {
+bool readHandleWithResponse(NimBLEClient* client, uint16_t handle, std::vector<uint8_t>& value,
+                            String& errorOut, RicohBleClient::ServiceCallback shouldCancel,
+                            bool& cancelled) {
+  if (readHandleOnce(client, handle, true, value, errorOut, shouldCancel, cancelled)) {
     return true;
   }
 
   const bool attrNotLong = errorOut.indexOf(String(static_cast<int>(BLE_HS_ATT_ERR(BLE_ATT_ERR_ATTR_NOT_LONG)))) >= 0;
-  if (!attrNotLong) {
+  if (!attrNotLong || cancelled) {
     return false;
   }
 
-  return readHandleOnce(client, handle, false, value, errorOut);
+  return readHandleOnce(client, handle, false, value, errorOut, shouldCancel, cancelled);
 }
 
 bool ensureServiceCharacteristicsCached(NimBLERemoteService* service) {
@@ -1019,7 +1026,11 @@ bool waitForEncryptedConnection(NimBLEClient* client,
         effectiveTimeoutMs = std::max(timeoutMs,
                                       static_cast<uint32_t>(millis() - startMs) +
                                           RICOH_BLE_PASSKEY_ENTRY_WAIT_MS + 2000U);
+#ifdef RVF_CARDPUTER_ADV
+        Serial.println("BLE security: enter the camera-displayed passkey on the keyboard or serial");
+#else
         Serial.println("BLE security: enter the camera-displayed passkey on BtnA or serial");
+#endif
         if (g_passkeyPoller != nullptr) {
           (void)g_passkeyPoller(RicohPasskeyPollAction::Start);
         }
@@ -1045,7 +1056,11 @@ bool waitForEncryptedConnection(NimBLEClient* client,
         return false;
       }
     }
+#ifdef RVF_CARDPUTER_ADV
+    delay(g_passkeyEntryRequested.load() ? 10 : 50);
+#else
     delay(50);
+#endif
     yield();
   }
 
@@ -1076,8 +1091,25 @@ RicohBleWifiCredentials toBleWifiCredentials(const RicohWifiCredentials& in) {
 // protocols in brands/ricoh/ build their operations from.
 class NimBleGattSession final : public RicohGattSession {
 public:
-  NimBleGattSession(NimBLEClient* client, const RicohBleClient& owner, const IRicohBleProtocol* protocol)
-      : _client(client), _owner(owner), _protocol(protocol) {}
+  NimBleGattSession(NimBLEClient* client, const RicohBleClient& owner, const IRicohBleProtocol* protocol,
+                    RicohBleClient::ServiceCallback shouldCancel = nullptr)
+      : _client(client), _owner(owner), _protocol(protocol), _shouldCancel(shouldCancel) {}
+
+  bool cancelled() {
+    if (!_cancelled && _shouldCancel != nullptr) _cancelled = _shouldCancel();
+    return _cancelled;
+  }
+
+  void logWifiReadSummary() const {
+    if (_shouldCancel == nullptr || _protocol->generation() != RicohProtocolGeneration::Gr4Family) {
+      return;
+    }
+    Serial.printf("BLE WLAN reads: SSID bytes=%u status=%s; key bytes=%u status=%s\n",
+                  static_cast<unsigned>(_ssidReadBytes),
+                  _ssidReadError.length() > 0 ? _ssidReadError.c_str() : "OK",
+                  static_cast<unsigned>(_keyReadBytes),
+                  _keyReadError.length() > 0 ? _keyReadError.c_str() : "OK");
+  }
 
   bool writeHandle(uint16_t handle, const uint8_t* data, size_t length, std::string& error) override {
     String text;
@@ -1087,8 +1119,21 @@ public:
   }
 
   bool readHandle(uint16_t handle, std::vector<uint8_t>& value, std::string& error) override {
+    if (cancelled()) return false;
     String text;
-    const bool ok = readHandleWithResponse(_client, handle, value, text);
+    const bool ok = readHandleWithResponse(_client, handle, value, text, _shouldCancel, _cancelled);
+    if (_shouldCancel != nullptr && handle == RICOH_BLE_GR4_WLAN_SSID_HANDLE) {
+      _ssidReadBytes = value.size();
+      _ssidReadError = text;
+    } else if (_shouldCancel != nullptr && handle == RICOH_BLE_GR4_WLAN_PASSPHRASE_HANDLE) {
+      _keyReadBytes = value.size();
+      _keyReadError = text;
+    } else if (_shouldCancel != nullptr && handle == RICOH_BLE_GR4_WLAN_FREQUENCY_HANDLE && ok) {
+      Serial.printf("BLE WLAN frequency: bytes=%u first=%02X second=%02X\n",
+                    static_cast<unsigned>(value.size()),
+                    value.empty() ? 0U : static_cast<unsigned>(value[0]),
+                    value.size() < 2 ? 0U : static_cast<unsigned>(value[1]));
+    }
     error = text.c_str();
     return ok;
   }
@@ -1099,6 +1144,7 @@ public:
                                    std::vector<uint8_t>& value,
                                    std::string& error,
                                    int& rc) override {
+    if (cancelled()) return RicohGattRead::Failed;
     NimBLERemoteCharacteristic* characteristic = findCharacteristic(_client, serviceUuid, characteristicUuid);
     if (characteristic == nullptr || !characteristic->canRead()) {
       return RicohGattRead::Unavailable;
@@ -1199,6 +1245,12 @@ private:
   NimBLEClient* _client;
   const RicohBleClient& _owner;
   const IRicohBleProtocol* _protocol;
+  RicohBleClient::ServiceCallback _shouldCancel;
+  bool _cancelled = false;
+  size_t _ssidReadBytes = 0;
+  size_t _keyReadBytes = 0;
+  String _ssidReadError;
+  String _keyReadError;
 };
 
 bool RicohBleClient::begin() {
@@ -2030,7 +2082,8 @@ int RicohBleClient::batteryLevel() const {
   return g_batteryNotifyActive.load() ? g_batteryLevel.load() : -1;
 }
 
-bool RicohBleClient::waitForWifiCredentials(RicohBleWifiCredentials& credentials, uint32_t timeoutMs) {
+bool RicohBleClient::waitForWifiCredentials(RicohBleWifiCredentials& credentials, uint32_t timeoutMs,
+                                            ServiceCallback shouldCancel) {
   NimBLEClient* client = static_cast<NimBLEClient*>(_client);
   const IRicohBleProtocol* protocol = _protocolRouter.protocol();
   credentials = RicohBleWifiCredentials{};
@@ -2045,7 +2098,7 @@ bool RicohBleClient::waitForWifiCredentials(RicohBleWifiCredentials& credentials
     return false;
   }
 
-  NimBleGattSession gatt(client, *this, protocol);
+  NimBleGattSession gatt(client, *this, protocol, shouldCancel);
   RicohWifiCredentials accumulated;
   const uint32_t startMs = millis();
   while (millis() - startMs < timeoutMs) {
@@ -2056,7 +2109,12 @@ bool RicohBleClient::waitForWifiCredentials(RicohBleWifiCredentials& credentials
 
     RicohWifiCredentials current = accumulated;
     std::string error;
-    if (!protocol->readWifiCredentials(gatt, current, error)) {
+    const bool read = protocol->readWifiCredentials(gatt, current, error);
+    if (gatt.cancelled()) {
+      _lastError = "WiFi setup cancelled";
+      return false;
+    }
+    if (!read) {
       _lastError = error.c_str();
       return false;
     }
@@ -2086,6 +2144,7 @@ bool RicohBleClient::waitForWifiCredentials(RicohBleWifiCredentials& credentials
   } else {
     _lastError = "BLE WiFi params missing passphrase";
   }
+  gatt.logWifiReadSummary();
   return false;
 }
 

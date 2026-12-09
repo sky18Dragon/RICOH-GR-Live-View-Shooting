@@ -113,6 +113,8 @@ GR IV Profile 保留原项目路径，不改成 GR III UUID，也不通过失败
 
 GR IV 的 Power State、Operation Mode、WLAN 缓存优先级、LiveView 和快门流程保持原有行为。`Gr4LegacyPairingStrategy` 冻结为 `DISPLAY_YESNO`、`ENC|ID`、固定 `123456`、`RPA_PUBLIC_DEFAULT`；GR III 的 `KEYBOARD_DISPLAY`、`ENC|ID|SIGN`、Public Own Address 仅在独立 Stack Profile 中生效。
 
+对 [理光中国发行的 GR WORLD](https://www.ricoh-imaging.com.cn/china/products/app/gr-world/) Android 2.0.0 安装包的静态检查，在 Dart 编译产物中找到同一 WLAN Service、Network Type 特征 UUID 和 `http://192.168.0.1`。频段设置代码引用了 2.4 GHz 和 5 GHz 的界面选项。取景流由本项目另行请求，Cardputer Adv 与 GR IV 的 `/v1/liveview` 已通过串口和屏幕实测。REA 的 Dart AOT 检查记录为 `ev_88429faa39f950dd2d4fc9c1005b403c9da8693a67a231e4fc0fb3e9d35870c3`。
+
 ## 休眠与重新探测
 
 GR III Family 在 `BLE_STARTUP`/`POWER_OFF_TRANSFER` 或安全门控失败时断开当前连接。因为同一连接内 Operation Mode 可能保持陈旧，后续探测必须建立新连接。Profile 的最小自动只读探测间隔为 8 秒；探测只允许发现服务并读取 Power/Operation Mode，不允许 WLAN、Power 或快门写入。Button A 可请求即时新连接，但不能绕过 `CAPTURE` 门控。

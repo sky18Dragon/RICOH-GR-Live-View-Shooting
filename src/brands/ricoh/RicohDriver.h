@@ -24,12 +24,18 @@ public:
     bool confirmModel(CameraModelId model) override;
     void resetPairing() override;
     void shoot() override;
+    bool supportsPreviewFocusPoint() const override;
+    void shootAt(PreviewFocusPoint point) override;
     void shutdown() override;
 
     bool provisioningActive() const override;
     void serviceProvisioningPortal() override;
     void stopProvisioning() override;
     bool handleProvisioningInput(bool resetRequested) override;
+#ifdef RVF_CARDPUTER_ADV
+    // Returns a displayable error or nullptr after accepting the credentials.
+    const char* submitProvisioningCredentials(const char* ssid, const char* password);
+#endif
 
     bool previewRunning() const override;
     bool previewActive() const override;

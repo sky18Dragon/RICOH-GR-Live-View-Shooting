@@ -317,6 +317,121 @@ void testPortraitCachedResumeStaysOffWhenCameraPowerIsOff() {
   TEST_ASSERT_TRUE(FlowHarness::guardActive);
 }
 
+void testKeyboardRemoteDoesNotNeedACachedWifiNetwork() {
+  FlowHarness::reset();
+  rvf::RicohFlowController controller(rvf::RicohFlowState::BleScan);
+  controller.begin(rvf::RicohFlowState::BleScan);
+  auto actions = FlowHarness::actions();
+  actions.allowBleRemoteWithoutWifiCredentials = true;
+
+  TEST_ASSERT_TRUE(controller.runCameraFlowOnce(actions, 100));
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(rvf::RicohFlowState::WifiCredentialsReady),
+                        static_cast<int>(controller.state()));
+  TEST_ASSERT_EQUAL_UINT32(0, FlowHarness::activateCalls);
+  TEST_ASSERT_EQUAL_UINT32(0, FlowHarness::readCredentialsCalls);
+  TEST_ASSERT_TRUE(FlowHarness::bleConnected);
+}
+
+void testWifiParameterFailureReturnsToKeyboardRemoteUntilExplicitRetry() {
+  FlowHarness::reset();
+  rvf::RicohFlowController controller(rvf::RicohFlowState::BleScan);
+  controller.begin(rvf::RicohFlowState::BleScan);
+  controller.setPreviewRequested(true);
+  auto actions = FlowHarness::actions();
+  actions.allowBleRemoteWithoutWifiCredentials = true;
+  actions.wifiOpenAttempts = 3;
+  static rvf::RicohFlowController* activeController = nullptr;
+  activeController = &controller;
+  actions.readFreshWifiCredentials = [] {
+    ++FlowHarness::readCredentialsCalls;
+    activeController->setPreviewRequested(false);
+    return false;
+  };
+
+  TEST_ASSERT_TRUE(controller.runCameraFlowOnce(actions, 100));
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(rvf::RicohFlowState::WifiCredentialsReady),
+                        static_cast<int>(controller.state()));
+  TEST_ASSERT_EQUAL_UINT32(1, FlowHarness::activateCalls);
+  TEST_ASSERT_EQUAL_UINT32(1, FlowHarness::deactivateCalls);
+  TEST_ASSERT_TRUE(FlowHarness::bleConnected);
+  controller.serviceCameraFlowIfNeeded(actions, 2000);
+  controller.serviceCameraFlowIfNeeded(actions, 4000);
+  TEST_ASSERT_EQUAL_UINT32(1, FlowHarness::readCredentialsCalls);
+
+  controller.setPreviewRequested(true);
+  actions.readFreshWifiCredentials = FlowHarness::readCredentials;
+  controller.serviceCameraFlowIfNeeded(actions, 6000);
+  controller.serviceCameraFlowIfNeeded(actions, 8000);
+  TEST_ASSERT_EQUAL_UINT32(2, FlowHarness::readCredentialsCalls);
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(rvf::RicohFlowState::PreviewRunning),
+                        static_cast<int>(controller.state()));
+  activeController = nullptr;
+}
+
+void testWifiJoinFailureReturnsToKeyboardRemoteUntilExplicitRetry() {
+  FlowHarness::reset();
+  rvf::RicohFlowController controller(rvf::RicohFlowState::BleScan);
+  controller.begin(rvf::RicohFlowState::BleScan);
+  controller.setPreviewRequested(true);
+  auto actions = FlowHarness::actions();
+  actions.allowBleRemoteWithoutWifiCredentials = true;
+  actions.wifiOpenAttempts = 3;
+  static rvf::RicohFlowController* activeController = nullptr;
+  activeController = &controller;
+  actions.connectFreshWifiFromProfile = [] {
+    ++FlowHarness::connectCalls;
+    return false;
+  };
+  actions.onFreshWifiConnectFailed = [] { activeController->setPreviewRequested(false); };
+
+  TEST_ASSERT_TRUE(controller.runCameraFlowOnce(actions, 100));
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(rvf::RicohFlowState::WifiCredentialsReady),
+                        static_cast<int>(controller.state()));
+  TEST_ASSERT_EQUAL_UINT32(1, FlowHarness::activateCalls);
+  TEST_ASSERT_EQUAL_UINT32(1, FlowHarness::deactivateCalls);
+  TEST_ASSERT_TRUE(FlowHarness::bleConnected);
+  controller.serviceCameraFlowIfNeeded(actions, 2000);
+  controller.serviceCameraFlowIfNeeded(actions, 4000);
+  TEST_ASSERT_EQUAL_UINT32(1, FlowHarness::connectCalls);
+
+  controller.setPreviewRequested(true);
+  actions.connectFreshWifiFromProfile = FlowHarness::connectWifi;
+  controller.serviceCameraFlowIfNeeded(actions, 6000);
+  controller.serviceCameraFlowIfNeeded(actions, 8000);
+  TEST_ASSERT_EQUAL_UINT32(2, FlowHarness::connectCalls);
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(rvf::RicohFlowState::PreviewRunning),
+                        static_cast<int>(controller.state()));
+  activeController = nullptr;
+}
+
+void testLiveViewOpenFailureRetainsKeyboardRemote() {
+  FlowHarness::reset();
+  rvf::RicohFlowController controller(rvf::RicohFlowState::BleScan);
+  controller.begin(rvf::RicohFlowState::BleScan);
+  controller.setPreviewRequested(true);
+  auto actions = FlowHarness::actions();
+  actions.allowBleRemoteWithoutWifiCredentials = true;
+  actions.wifiOpenAttempts = 3;
+  static rvf::RicohFlowController* activeController = nullptr;
+  activeController = &controller;
+  actions.openLiveView = [] {
+    ++FlowHarness::openPreviewCalls;
+    return false;
+  };
+  actions.onLiveViewOpenFailed = [] { activeController->setPreviewRequested(false); };
+
+  TEST_ASSERT_TRUE(controller.runCameraFlowOnce(actions, 100));
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(rvf::RicohFlowState::WifiCredentialsReady),
+                        static_cast<int>(controller.state()));
+  TEST_ASSERT_EQUAL_UINT32(1, FlowHarness::activateCalls);
+  TEST_ASSERT_EQUAL_UINT32(1, FlowHarness::deactivateCalls);
+  TEST_ASSERT_FALSE(FlowHarness::wifiConnected);
+  TEST_ASSERT_TRUE(FlowHarness::bleConnected);
+  controller.serviceCameraFlowIfNeeded(actions, 2000);
+  TEST_ASSERT_EQUAL_UINT32(1, FlowHarness::openPreviewCalls);
+  activeController = nullptr;
+}
+
 void testLandscapeStartupOpensLiveViewWithoutPropsProbe() {
   FlowHarness::reset();
   rvf::RicohFlowController controller(rvf::RicohFlowState::BleScan);
@@ -682,6 +797,10 @@ int main() {
   RUN_TEST(testPortraitStartupCachesWifiWithoutConnecting);
   RUN_TEST(testPortraitReconnectReusesCacheWithoutTogglingCameraWlan);
   RUN_TEST(testPortraitCachedResumeStaysOffWhenCameraPowerIsOff);
+  RUN_TEST(testKeyboardRemoteDoesNotNeedACachedWifiNetwork);
+  RUN_TEST(testWifiParameterFailureReturnsToKeyboardRemoteUntilExplicitRetry);
+  RUN_TEST(testWifiJoinFailureReturnsToKeyboardRemoteUntilExplicitRetry);
+  RUN_TEST(testLiveViewOpenFailureRetainsKeyboardRemote);
   RUN_TEST(testLandscapeStartupOpensLiveViewWithoutPropsProbe);
   RUN_TEST(testPortraitToLandscapeResumesAfterCredentialCache);
   RUN_TEST(testLandscapeToPortraitDisconnectsWifiAndKeepsBleReady);

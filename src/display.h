@@ -14,8 +14,8 @@ public:
     rvf::UiOrientation orientation() const { return _orientation; }
 
     void render(const rvf::UiViewModel& view);
-    LovyanGFX* beginLiveFrame();
-    void renderLiveFrameOverlay(const rvf::UiViewModel& view);
+    M5Canvas* beginLiveFrame();
+    void renderLiveFrameOverlay(const rvf::UiViewModel& view, rvf::PreviewRect preview);
     void finishLiveFrame(bool push);
 
     void showBoot(const char* message = nullptr);
@@ -25,6 +25,10 @@ public:
     void showError(const String& message, const String& detail = String());
     // remainingSec > 0 draws the entry-window countdown.
     void showPasskeyEntry(const uint8_t digits[6], uint8_t activeIndex, uint8_t remainingSec = 0);
+#ifdef RVF_CARDPUTER_ADV
+    void showWifiEntry(const String& ssid, size_t passwordLength, bool editingPassword,
+                       const char* error);
+#endif
     int16_t width() const { return _width; }
     int16_t height() const { return _height; }
     void setMirrored(bool mirrored);
@@ -47,6 +51,9 @@ private:
     void drawError(const rvf::UiViewModel& view);
     void drawBatteryIndicator(const rvf::UiViewModel& view);
     void drawShutterOverlay(const rvf::UiViewModel& view);
+#ifdef RVF_CARDPUTER_ADV
+    void drawShutterHint(int x, int y);
+#endif
     void drawCenteredText(const char* text, int16_t y, uint16_t color);
     uint32_t renderIntervalMs(rvf::UiScene scene) const;
     void updateBacklight(const rvf::UiViewModel& view);

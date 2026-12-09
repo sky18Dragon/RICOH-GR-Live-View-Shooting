@@ -1,6 +1,9 @@
 #include "RicohDriver.h"
 
 #include <Arduino.h>
+#ifdef RVF_CARDPUTER_ADV
+#include <esp_heap_caps.h>
+#endif
 
 #include "../../ble_disconnect_policy.h"
 #include "../../ble_link_mode_policy.h"
@@ -15,6 +18,9 @@
 #include "../../core/Logger.h"
 #include "../../gr_api.h"
 #include "RicohGr2Support.h"
+#if defined(RVF_CARDPUTER_ADV) && RVF_RICOH_GR2
+#include "gr2/Gr2ProvisioningLogic.h"
+#endif
 #include "../../gr_wifi.h"
 #include "../../liveview_focus_policy.h"
 #include "../../liveview_reso_policy.h"
@@ -53,6 +59,10 @@ rvf::RicohTickPlan tickPlan;
 uint8_t streamReadBuffer[STREAM_READ_BUFFER_SIZE];
 CameraProps cameraProps;
 RicohBleWifiCredentials pendingFreshWifiCredentials;
+#ifdef RVF_CARDPUTER_ADV
+char previewSetupError[72] = {};
+const rvf::PreviewFocusPoint* requestedShutterPoint = nullptr;
+#endif
 // The registry's preselected model, offered when nothing else is known.
 RicohProtocolGeneration defaultPairingGeneration() {
   return static_cast<RicohProtocolGeneration>(rvf::cameraModelAt(rvf::defaultCameraModelIndex()).id);
@@ -553,11 +563,17 @@ void applyBleWifiCredentials(const RicohBleWifiCredentials& credentials, const c
 }
 
 void scheduleWifiCacheRefresh() {
+#ifdef RVF_CARDPUTER_ADV
+  // A successful STA association verifies the cached credentials. The next
+  // failed join can refresh them before starting a stream.
+  return;
+#else
   if (storedCameraIsWifiOnly() || !bleCamera.isConnected() || cameraProfile.bleAddress.length() == 0) {
     return;
   }
   wifiCacheRefresh.pending = true;
   wifiCacheRefresh.after = millis() + WIFI_CACHE_REFRESH_DELAY_MS;
+#endif
 }
 
 void refreshWifiCacheIfDue() {
@@ -625,6 +641,9 @@ void applyDefaultProfile() {
 
 bool serviceButtonsDuringBleOperation();
 void refreshPropsIfDue(bool force = false);
+#ifdef RVF_CARDPUTER_ADV
+void pausePreviewAfterSetupError(const String& detail);
+#endif
 
 bool readCameraOperationModeWithRetries() {
   const uint8_t modeRetries = RICOH_BLE_OPERATION_MODE_READ_RETRIES == 0 ? 1 : RICOH_BLE_OPERATION_MODE_READ_RETRIES;
@@ -1436,6 +1455,9 @@ bool cameraSupportsWifiOnlyLandscape() {
 // Landscape shoots over HTTP only, including the moments where BLE is still
 // up bringing the access point online.
 bool shutterUsesHttp() {
+#ifdef RVF_CARDPUTER_ADV
+  if (requestedShutterPoint != nullptr) return true;
+#endif
   return storedCameraIsWifiOnly() || bleParkedForPreview ||
          (flowController.previewRequested() && cameraSupportsWifiOnlyLandscape());
 }
@@ -1492,9 +1514,13 @@ void restoreReleasedBleForRecovery(const char* reason) {
 }
 
 bool cameraWifiConnectGuard() {
+#ifdef RVF_CARDPUTER_ADV
+  if (serviceButtonsDuringBleOperation()) return false;
+#else
   // GrWifi polls this guard during a blocking STA connection attempt. Keep the
   // IMU/UI sampler alive so a stable turn to portrait can cancel the attempt.
   updateUi();
+#endif
   return bleStillConnectedForWifi() && flowController.previewRequested();
 }
 
@@ -1512,8 +1538,17 @@ bool connectWifiFromProfile(bool forceStatus, bool requireBleAnchor = false, uin
                 static_cast<unsigned>(cameraProfile.wifi.frequencyMhz));
 
   bool connected = false;
-  const uint8_t channel = cameraProfile.wifi.channel;
-  const uint32_t hintLimit = knownCameraProtocol().capabilities.wifiChannelChangesOnRestart
+  const bool changingChannel = knownCameraProtocol().capabilities.wifiChannelChangesOnRestart;
+  const char* bssid = cameraProfile.wifi.bssid.c_str();
+  uint8_t channel = cameraProfile.wifi.channel;
+#ifdef RVF_CARDPUTER_ADV
+  // The GR IV reports a placeholder channel and can select a new one on each WLAN start.
+  if (changingChannel) {
+    channel = 0;
+    bssid = nullptr;
+  }
+#endif
+  const uint32_t hintLimit = changingChannel
                                  ? WIFI_UNSTABLE_CHANNEL_HINT_CONNECT_TIMEOUT_MS
                                  : WIFI_CHANNEL_HINT_CONNECT_TIMEOUT_MS;
   const uint32_t hintTimeout = hintLimit < totalTimeoutMs ? hintLimit : totalTimeoutMs;
@@ -1521,7 +1556,7 @@ bool connectWifiFromProfile(bool forceStatus, bool requireBleAnchor = false, uin
   if (channel != 0) {
     connected = wifiPreview.connectWifi(cameraProfile.wifi.ssid.c_str(),
                                         cameraProfile.wifi.passphrase.c_str(),
-                                        cameraProfile.wifi.bssid.c_str(),
+                                        bssid,
                                         channel,
                                         hintTimeout,
                                         requireBleAnchor ? cameraWifiConnectGuard : nullptr)
@@ -1537,7 +1572,7 @@ bool connectWifiFromProfile(bool forceStatus, bool requireBleAnchor = false, uin
                     static_cast<unsigned long>(fallbackTimeout));
       connected = wifiPreview.connectWifi(cameraProfile.wifi.ssid.c_str(),
                                           cameraProfile.wifi.passphrase.c_str(),
-                                          cameraProfile.wifi.bssid.c_str(),
+                                          bssid,
                                           0,
                                           fallbackTimeout,
                                           requireBleAnchor ? cameraWifiConnectGuard : nullptr)
@@ -1546,7 +1581,7 @@ bool connectWifiFromProfile(bool forceStatus, bool requireBleAnchor = false, uin
   } else {
     connected = wifiPreview.connectWifi(cameraProfile.wifi.ssid.c_str(),
                                         cameraProfile.wifi.passphrase.c_str(),
-                                        cameraProfile.wifi.bssid.c_str(),
+                                        bssid,
                                         0,
                                         totalTimeoutMs,
                                         requireBleAnchor ? cameraWifiConnectGuard : nullptr)
@@ -1568,6 +1603,7 @@ void showStartingLiveViewForController() {
   showStatusIfChanged("Starting LiveView", grWifi.localIPString(), cameraProps.model, cameraProps.battery, true);
 }
 
+#ifndef RVF_CARDPUTER_ADV
 void selectLiveViewResolutionFromProps() {
   String listText;
   for (size_t i = 0; i < cameraProps.resoCount; ++i) {
@@ -1618,9 +1654,21 @@ void applyLiveViewSpotFocusSetting() {
   cameraProps.focusSetting = LIVEVIEW_SPOT_FOCUS_SETTING;
   Serial.println("HTTP: LiveView focusSetting=spot");
 }
+#endif
 
 bool openLiveViewForController() {
-  grApi.setLiveViewMaxFps(storedCameraProtocol().liveViewWithoutMaxFps ? 0 : LIVEVIEW_MAX_FPS);
+  uint8_t maxFps = LIVEVIEW_MAX_FPS;
+#ifdef RVF_CARDPUTER_ADV
+  if (knownCameraProtocol().generation == RicohProtocolGeneration::Gr4Family) maxFps = 12;
+#endif
+  grApi.setLiveViewMaxFps(storedCameraProtocol().liveViewWithoutMaxFps ? 0 : maxFps);
+#ifdef RVF_CARDPUTER_ADV
+  constexpr uint32_t internalHeap = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+  Serial.printf("LiveView: requesting stream channel=%u gateway=%s free_internal=%u largest_internal=%u\n",
+                static_cast<unsigned>(grWifi.channel()), WiFi.gatewayIP().toString().c_str(),
+                static_cast<unsigned>(heap_caps_get_free_size(internalHeap)),
+                static_cast<unsigned>(heap_caps_get_largest_free_block(internalHeap)));
+#else
   if (storedCameraProtocol().fixedModelLabel == nullptr) {
     if (!cameraProps.ok) {
       // One props read before the stream opens supplies resoList, model and
@@ -1635,6 +1683,7 @@ bool openLiveViewForController() {
   // R-Core: PUT focusSetting in the body before GET /v1/liveview. A second
   // HTTP command while MJPEG is flowing drops GR III's keep-alive.
   applyLiveViewSpotFocusSetting();
+#endif
   const rvf::Result previewResult = wifiPreview.startPreview();
   if (previewResult.failed()) {
     return false;
@@ -1644,6 +1693,11 @@ bool openLiveViewForController() {
 
 void onLiveViewOpenFailedForController() {
   Serial.printf("LiveView: open failed: %s\n", wifiPreview.lastError().c_str());
+#ifdef RVF_CARDPUTER_ADV
+  if (bleCamera.isConnected() && !storedCameraIsWifiOnly()) {
+    pausePreviewAfterSetupError("Could not open live view");
+  }
+#endif
   showStatusIfChanged("LiveView failed", wifiPreview.lastError(), "Back to BLE scan", "", true);
 }
 
@@ -1652,6 +1706,13 @@ void onLiveViewOpenedForController() {
   lastLiveViewActivityAt = lastFrameAt;
   liveViewStallRecycleCount = 0;
   previewFrameBuffer.resetRuntimeStats();
+#ifdef RVF_CARDPUTER_ADV
+  if (storedCameraProtocol().generation == RicohProtocolGeneration::Gr4Family) {
+    deferredPropsRefreshAfter = 0;
+    Serial.println("LiveView: connected; using BLE status during GR IV preview");
+    return;
+  }
+#endif
   if (cameraProps.ok) {
     deferredPropsRefreshAfter = 0;
     Serial.println("LiveView: connected; props already loaded");
@@ -1763,6 +1824,18 @@ bool retryShutterAfterGr3StartupMode() {
 
 bool shootAutofocusForController() {
   g_host->onShutterStarted();
+#ifdef RVF_CARDPUTER_ADV
+  if (requestedShutterPoint != nullptr) {
+    const auto point = *requestedShutterPoint;
+    // The camera can close its MJPEG connection when shooting with a named
+    // AF point. Close it first, then use the existing post-capture reopen path.
+    wifiPreview.stopPreview();
+    const bool acknowledged = grApi.shoot(HTTP_SHOOT_TIMEOUT_MS, point.x, point.y);
+    Serial.printf("Enter: WiFi AF shutter point=%u,%u acknowledged=%d\n",
+                  static_cast<unsigned>(point.x), static_cast<unsigned>(point.y), acknowledged);
+    return acknowledged;
+  }
+#endif
   if (storedCameraProtocol().httpShutterUsesGrRemoteSequence) {
     Serial.println("Button A: GR II shutter over official GR Remote HTTP sequence");
     return shootGr2(grApi, PROPS_TIMEOUT_MS);
@@ -2118,12 +2191,18 @@ bool connectCachedWifiFromProfileForController() {
     delay(WIFI_CACHED_CONNECT_GRACE_MS);
     yield();
   }
+  uint32_t timeoutMs = WIFI_CACHED_CONNECT_TIMEOUT_MS;
+#ifdef RVF_CARDPUTER_ADV
+  if (knownCameraProtocol().capabilities.wifiChannelChangesOnRestart) {
+    timeoutMs = WIFI_CONNECT_FULL_SCAN_KICK_MS + WIFI_CONNECT_KICK_MIN_REMAINING_MS;
+  }
+#endif
   Serial.printf("WiFi cache: trying cached params ssid='%s' bssid='%s' channel=%u short_timeout=%lums\n",
                 cameraProfile.wifi.ssid.c_str(),
                 cameraProfile.wifi.bssid.c_str(),
                 static_cast<unsigned>(cameraProfile.wifi.channel),
-                static_cast<unsigned long>(WIFI_CACHED_CONNECT_TIMEOUT_MS));
-  return connectWifiFromProfile(true, true, WIFI_CACHED_CONNECT_TIMEOUT_MS, false);
+                static_cast<unsigned long>(timeoutMs));
+  return connectWifiFromProfile(true, true, timeoutMs, false);
 }
 
 void onCachedWifiConnectedForController() {
@@ -2134,6 +2213,26 @@ void onCachedWifiConnectedForController() {
 void onCachedWifiConnectFailedForController() {
   Serial.println("WiFi cache: cached connect failed; reading fresh BLE params");
 }
+
+#ifdef RVF_CARDPUTER_ADV
+void pausePreviewAfterSetupError(const String& detail) {
+  if (flowController.previewRequested() && !key2PairingResetRequested) {
+    strlcpy(previewSetupError, detail.c_str(), sizeof(previewSetupError));
+    constexpr uint32_t internalHeap = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+    LOGW("WIFI", "%s free_internal=%u largest_internal=%u", previewSetupError,
+         static_cast<unsigned>(heap_caps_get_free_size(internalHeap)),
+         static_cast<unsigned>(heap_caps_get_largest_free_block(internalHeap)));
+  }
+  g_host->onPreviewSetupFailed();
+  updateUi();
+}
+
+void onFreshWifiConnectFailedForController() {
+  const String status = grWifi.statusText();
+  pausePreviewAfterSetupError(status == "NO_SSID" ? String("Camera WiFi not found")
+                                                  : String("WiFi join failed: ") + status);
+}
+#endif
 
 bool readFreshWifiCredentialsForController() {
   if (storedCameraIsWifiOnly()) {
@@ -2146,8 +2245,20 @@ bool readFreshWifiCredentialsForController() {
     pendingFreshWifiCredentials.valid = cameraProfile.wifi.credentialsValid;
     return pendingFreshWifiCredentials.valid;
   }
-  const rvf::Result wifiCredentialsResult = bleCamera.waitForWifiCredentials(pendingFreshWifiCredentials, RICOH_BLE_WIFI_CREDENTIAL_WAIT_MS);
+#ifdef RVF_CARDPUTER_ADV
+  showStatusIfChanged("Reading WiFi details", "", "", "", true);
+  const auto shouldCancel = [] {
+    return serviceButtonsDuringBleOperation() || !flowController.previewRequested();
+  };
+#else
+  constexpr RicohBleClient::ServiceCallback shouldCancel = nullptr;
+#endif
+  const rvf::Result wifiCredentialsResult = bleCamera.waitForWifiCredentials(
+      pendingFreshWifiCredentials, RICOH_BLE_WIFI_CREDENTIAL_WAIT_MS, shouldCancel);
   if (wifiCredentialsResult.failed()) {
+#ifdef RVF_CARDPUTER_ADV
+    pausePreviewAfterSetupError(bleCamera.lastError());
+#endif
     showStatusIfChanged("BLE WiFi params", bleCamera.lastError(), "Back to BLE_READY", "", true);
     return false;
   }
@@ -2191,6 +2302,10 @@ rvf::RicohFlowActions makeAppFlowActions() {
   actions.onCachedWifiConnected = onCachedWifiConnectedForController;
   actions.onCachedWifiConnectFailed = onCachedWifiConnectFailedForController;
   actions.readFreshWifiCredentials = readFreshWifiCredentialsForController;
+#ifdef RVF_CARDPUTER_ADV
+  actions.allowBleRemoteWithoutWifiCredentials = true;
+  actions.onFreshWifiConnectFailed = onFreshWifiConnectFailedForController;
+#endif
   actions.applyFreshWifiCredentials = applyFreshWifiCredentialsForController;
   actions.connectFreshWifiFromProfile = connectFreshWifiFromProfileForController;
   actions.onFreshWifiConnected = onFreshWifiConnectedForController;
@@ -2242,6 +2357,11 @@ rvf::RicohFlowActions makeAppFlowActions() {
 }
 
 void refreshPropsIfDue(bool force) {
+#ifdef RVF_CARDPUTER_ADV
+  // A second HTTP request during the GR IV stream can close its MJPEG socket.
+  if (storedCameraProtocol().generation == RicohProtocolGeneration::Gr4Family &&
+      wifiPreview.isPreviewRunning()) return;
+#endif
   const char* fixedModelLabel = storedCameraProtocol().fixedModelLabel;
   if (fixedModelLabel != nullptr) {
     // The official GR Remote uses /v1/params/device rather than /v1/props.
@@ -2262,7 +2382,11 @@ void refreshPropsIfDue(bool force) {
     }
     deferredPropsRefreshAfter = 0;
   }
+#ifdef RVF_CARDPUTER_ADV
+  if (!force && lastPropsAt != 0 && (now - lastPropsAt) < PROPS_REFRESH_INTERVAL_MS) {
+#else
   if (!force && cameraProps.ok && (now - lastPropsAt) < PROPS_REFRESH_INTERVAL_MS) {
+#endif
     return;
   }
   if (!force && cameraProps.ok && bleCamera.isConnected() && bleCamera.batteryLevel() >= 0) {
@@ -2274,6 +2398,9 @@ void refreshPropsIfDue(bool force) {
     return;
   }
 
+#ifdef RVF_CARDPUTER_ADV
+  lastPropsAt = now;
+#endif
   CameraProps nextProps;
   if (wifiPreview.fetchProps(nextProps, PROPS_TIMEOUT_MS).ok()) {
     cameraProps = nextProps;
@@ -2461,6 +2588,41 @@ bool beginSelectedCameraPairing(RicohProtocolGeneration generation) {
   return online;
 }
 
+bool applyGr2ProvisioningCredentials(const Gr2ProvisionedWifi& provisioned) {
+  CameraProfile updated = cameraProfile;
+  updated.wifi.ssid = provisioned.ssid;
+  updated.wifi.passphrase = provisioned.passphrase;
+  updated.wifi.bssid = "";
+  updated.wifi.channel = 0;
+  updated.wifi.frequencyMhz = 0;
+  updated.wifi.cameraIp = GR_HOST;
+  updated.wifi.cached = true;
+  updated.wifi.credentialsValid = true;
+  updated.wifi.source = WifiCredentialSource::ManualConfiguration;
+  if (!profileStore.save(updated)) {
+    Serial.println("GR II setup: failed to save provisioned credentials to NVS");
+    showStatusIfChanged("GR II save failed", "Could not save NVS",
+                        "Submit again", "", true);
+    return false;
+  }
+
+  cameraProfile = updated;
+  Serial.printf("GR II setup: saved profile for ssid='%s'\n",
+                updated.wifi.ssid.c_str());
+  gr2Provisioning.stop();
+  grWifi.begin();
+  wifiPreview.setEndpoint(cameraProfile.wifi.cameraIp.c_str(), GR_PORT);
+  flowController.setPreviewRequested(true);
+  setCameraFlowState(CameraFlowState::BleScan, "GR II Wi-Fi setup complete");
+  showStatusIfChanged("Connecting GR II", cameraProfile.wifi.ssid,
+                      "Camera WiFi", "No Bluetooth", true);
+  const bool online = flowController.runCameraFlowOnce(makeAppFlowActions(), millis());
+  lastFrameAt = millis();
+  lastLiveViewActivityAt = lastFrameAt;
+  lastCameraRecoveryAt = online ? millis() : 0;
+  return true;
+}
+
 // Returns true when the input was consumed; the caller then refreshes the
 // UI with no button events and ends the tick.
 bool handleGr2ProvisioningInput(bool resetRequested) {
@@ -2480,35 +2642,7 @@ bool handleGr2ProvisioningInput(bool resetRequested) {
 
   Gr2ProvisionedWifi provisioned;
   if (gr2Provisioning.takeCredentials(provisioned)) {
-    cameraProfile.wifi.ssid = provisioned.ssid;
-    cameraProfile.wifi.passphrase = provisioned.passphrase;
-    cameraProfile.wifi.bssid = "";
-    cameraProfile.wifi.channel = 0;
-    cameraProfile.wifi.frequencyMhz = 0;
-    cameraProfile.wifi.cameraIp = GR_HOST;
-    cameraProfile.wifi.cached = true;
-    cameraProfile.wifi.credentialsValid = true;
-    cameraProfile.wifi.source = WifiCredentialSource::ManualConfiguration;
-    if (!profileStore.save(cameraProfile)) {
-      Serial.println("GR II setup: failed to save provisioned credentials to NVS");
-      showStatusIfChanged("GR II save failed", "Could not save NVS",
-                          "Submit again", "", true);
-      return true;
-    }
-
-    Serial.printf("GR II setup: saved profile for ssid='%s'\n",
-                  cameraProfile.wifi.ssid.c_str());
-    gr2Provisioning.stop();
-    grWifi.begin();
-    wifiPreview.setEndpoint(cameraProfile.wifi.cameraIp.c_str(), GR_PORT);
-    flowController.setPreviewRequested(true);
-    setCameraFlowState(CameraFlowState::BleScan, "GR II web setup complete");
-    showStatusIfChanged("Connecting GR II", cameraProfile.wifi.ssid,
-                        "Camera WiFi", "No Bluetooth", true);
-    const bool online = flowController.runCameraFlowOnce(makeAppFlowActions(), millis());
-    lastFrameAt = millis();
-    lastLiveViewActivityAt = lastFrameAt;
-    lastCameraRecoveryAt = online ? millis() : 0;
+    applyGr2ProvisioningCredentials(provisioned);
     return true;
   }
 
@@ -2747,6 +2881,9 @@ void RicohDriver::onModelSelectionShown() {
 }
 
 bool RicohDriver::beginTick(uint32_t nowMs) {
+#ifdef RVF_CARDPUTER_ADV
+  if (resetBlePairingIfRequested()) return false;
+#endif
   serviceBleParking(nowMs);
   serviceBleLinkMode(nowMs);
   tickPlan = flowController.planTick(nowMs);
@@ -2792,10 +2929,12 @@ void RicohDriver::setUiPreviewIntent(bool landscape, bool modelSelectionActive) 
   // GR II has no low-power BLE shutter plane. Keep its Wi-Fi/HTTP stream alive
   // in portrait too so Button A remains usable; the UI already skips JPEG
   // decode while portrait and resumes rendering immediately after rotation.
-  flowController.setPreviewRequested(!modelSelectionActive &&
-                                    !gr2ProvisioningPreparing &&
-                                    !gr2Provisioning.active() &&
-                                    (storedCameraIsWifiOnly() || landscape));
+  const bool requested = !modelSelectionActive && !gr2ProvisioningPreparing &&
+                         !gr2Provisioning.active() && (storedCameraIsWifiOnly() || landscape);
+#ifdef RVF_CARDPUTER_ADV
+  if (requested && !flowController.previewRequested()) previewSetupError[0] = '\0';
+#endif
+  flowController.setPreviewRequested(requested);
 }
 
 bool RicohDriver::confirmModel(CameraModelId model) {
@@ -2808,6 +2947,28 @@ void RicohDriver::resetPairing() {
 
 void RicohDriver::shoot() {
   flowController.handleUserCommand(makeAppFlowActions(), UserCommand::Shoot);
+}
+
+bool RicohDriver::supportsPreviewFocusPoint() const {
+#ifdef RVF_CARDPUTER_ADV
+  return knownCameraProtocol().generation == RicohProtocolGeneration::Gr4Family;
+#else
+  return false;
+#endif
+}
+
+void RicohDriver::shootAt(PreviewFocusPoint point) {
+#ifdef RVF_CARDPUTER_ADV
+  if (supportsPreviewFocusPoint()) {
+    requestedShutterPoint = &point;
+    shoot();
+    requestedShutterPoint = nullptr;
+    return;
+  }
+#else
+  (void)point;
+#endif
+  shoot();
 }
 
 void RicohDriver::shutdown() {
@@ -2833,6 +2994,24 @@ bool RicohDriver::handleProvisioningInput(bool resetRequested) {
   return handleGr2ProvisioningInput(resetRequested);
 }
 
+#ifdef RVF_CARDPUTER_ADV
+const char* RicohDriver::submitProvisioningCredentials(const char* ssid, const char* password) {
+#if RVF_RICOH_GR2
+  if (!gr2Provisioning.active()) return "Wi-Fi setup has ended";
+  const Gr2ProvisioningValidation validated = validateGr2ProvisioningForm(
+      Gr2ProvisioningForm{"", ssid, password, gr2Provisioning.accessPointSsid().c_str()});
+  if (!validated.valid) return "Check the SSID and password";
+
+  const Gr2ProvisionedWifi provisioned{validated.ssid.c_str(), validated.passphrase.c_str()};
+  return applyGr2ProvisioningCredentials(provisioned) ? nullptr : "Could not save Wi-Fi details";
+#else
+  (void)ssid;
+  (void)password;
+  return "GR II setup is unavailable";
+#endif
+}
+#endif
+
 bool RicohDriver::previewRunning() const {
   return wifiPreview.isPreviewRunning();
 }
@@ -2843,6 +3022,9 @@ bool RicohDriver::previewActive() const {
 
 CameraStatus RicohDriver::status() const {
   CameraStatus status;
+#ifdef RVF_CARDPUTER_ADV
+  status.previewSetupError = previewSetupError;
+#endif
   status.phase = ricohCameraPhase(flowController.state());
   status.stateName = ricohFlowStateName(flowController.state());
   status.linkHealthy = bleLinkHealthy();

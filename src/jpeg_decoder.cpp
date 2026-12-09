@@ -2,12 +2,17 @@
 
 #include <algorithm>
 #include <climits>
+#include <cstring>
 
+#ifndef RVF_CARDPUTER_ADV
 #include <esp_heap_caps.h>
+#endif
 
 namespace {
 constexpr uint16_t COLOR_BLACK = 0x0000;
+#ifndef RVF_CARDPUTER_ADV
 constexpr size_t RGB565_BYTES_PER_PIXEL = 2;
+#endif
 
 bool isSofMarker(uint8_t marker) {
     switch (marker) {
@@ -37,9 +42,14 @@ bool JpegDecoder::begin() {
     _lastDecodeMs = 0;
     _lastWidth = 0;
     _lastHeight = 0;
+#ifdef RVF_CARDPUTER_ADV
+    return true;
+#else
     return ensureDecoder();
+#endif
 }
 
+#ifndef RVF_CARDPUTER_ADV
 bool JpegDecoder::ensureDecoder() {
     if (_jpeg == nullptr) {
         jpeg_dec_config_t config = DEFAULT_JPEG_DEC_CONFIG();
@@ -86,8 +96,9 @@ bool JpegDecoder::ensureDecoder() {
     _lastError = "ok";
     return true;
 }
+#endif
 
-bool JpegDecoder::drawFrame(LovyanGFX* dst,
+bool JpegDecoder::drawFrame(M5Canvas* dst,
                             const uint8_t* data,
                             size_t length,
                             bool mirrorHorizontal) {
@@ -99,11 +110,35 @@ bool JpegDecoder::drawFrame(LovyanGFX* dst,
     if (length > static_cast<size_t>(INT_MAX)) {
         return setError("jpeg frame too large");
     }
+#ifdef RVF_CARDPUTER_ADV
+    if (dst == nullptr || dst->width() > DISPLAY_WIDTH ||
+        !readJpegDimensions(data, length, _lastWidth, _lastHeight)) {
+        return setError("invalid JPEG or preview canvas");
+    }
+
+    const int viewHeight = dst->height();
+    _previewRect = rvf::fitPreviewRect(dst->width(), viewHeight, _lastWidth, _lastHeight);
+    if (!drawFastFrame(*dst, data, length, mirrorHorizontal)) {
+        dst->fillScreen(COLOR_BLACK);
+        if (!dst->drawJpg(data, length, 0, 0, dst->width(), viewHeight, 0, 0,
+                          0.0f, 0.0f, lgfx::datum_t::middle_center)) {
+            _lastDecodeMs = millis() - started;
+            return setError("JPEG decode failed");
+        }
+        if (mirrorHorizontal) {
+            for (int row = 0; row < viewHeight; ++row) {
+                dst->readRect(0, row, dst->width(), 1, _outputRow);
+                std::reverse(_outputRow, _outputRow + dst->width());
+                dst->pushImage(0, row, dst->width(), 1, _outputRow);
+            }
+        }
+    }
+#else
     if (!ensureDecoder()) {
         return false;
     }
 
-    _dst = dst != nullptr ? dst : &M5.Display;
+    _dst = dst != nullptr ? static_cast<LovyanGFX*>(dst) : &M5.Display;
     _mirrorHorizontal = mirrorHorizontal;
     readJpegDimensions(data, length, _lastWidth, _lastHeight);
 
@@ -144,15 +179,102 @@ bool JpegDecoder::drawFrame(LovyanGFX* dst,
     }
 
     const bool rendered = renderCenterCrop(outputInfo.width, outputInfo.height);
-    _lastDecodeMs = millis() - started;
     if (!rendered) {
+        _lastDecodeMs = millis() - started;
         return false;
     }
+#endif
 
+    _lastDecodeMs = millis() - started;
     _lastError = "ok";
     return true;
 }
 
+#ifdef RVF_CARDPUTER_ADV
+namespace {
+struct JpegBlockTarget {
+    uint16_t* pixels;
+    int width;
+    int height;
+    int copied;
+};
+}  // namespace
+
+int JpegDecoder::storeJpegBlock(JPEGDRAW* block) {
+    auto& target = *static_cast<JpegBlockTarget*>(block->pUser);
+    if (block->x < 0 || block->y < 0 || block->iWidthUsed <= 0 ||
+        block->iWidthUsed > block->iWidth || block->iHeight <= 0 ||
+        block->x + block->iWidthUsed > target.width ||
+        block->y + block->iHeight > target.height) {
+        return 0;
+    }
+    for (int row = 0; row < block->iHeight; ++row) {
+        const uint16_t* source = block->pPixels + row * block->iWidth;
+        uint16_t* destination = target.pixels + (block->y + row) * target.width + block->x;
+        std::copy_n(source, block->iWidthUsed, destination);
+    }
+    target.copied += block->iWidthUsed * block->iHeight;
+    return 1;
+}
+
+bool JpegDecoder::drawFastFrame(M5Canvas& dst, const uint8_t* data, size_t length,
+                                bool mirrorHorizontal) {
+    const auto& rect = _previewRect;
+    const int canvasWidth = dst.width();
+    const int scale = (_lastWidth + 3) / 4 > rect.width || (_lastHeight + 3) / 4 > rect.height
+        ? 8 : 4;
+    const int stride = (_lastWidth + scale - 1) / scale;
+    const int rows = (_lastHeight + scale - 1) / scale;
+    auto* pixels = static_cast<uint16_t*>(dst.getBuffer());
+    if (pixels == nullptr || dst.getColorDepth() != lgfx::rgb565_2Byte ||
+        stride > rect.width || rows > rect.height) {
+        return false;
+    }
+
+    // JPEGDEC keeps its working memory in the decoder object. JPEG blocks are
+    // copied straight into the existing sprite, before expanding to the LCD.
+    JpegBlockTarget target{pixels, stride, rows, 0};
+    const bool opened = _jpeg.openRAM(const_cast<uint8_t*>(data), static_cast<int>(length),
+                                      storeJpegBlock);
+    bool decoded = false;
+    if (opened) {
+        _jpeg.setPixelType(RGB565_BIG_ENDIAN);
+        _jpeg.setUserPointer(&target);
+        decoded = _jpeg.decode(0, 0, scale == 4 ? JPEG_SCALE_QUARTER : JPEG_SCALE_EIGHTH);
+        _jpeg.close();
+    }
+    if (!decoded || target.copied != stride * rows) {
+        if (!_fastFailureLogged) {
+            Serial.printf("JPEG: scaled decode rejected rc=%d pixels=%d/%d\n",
+                          _jpeg.getLastError(), target.copied, stride * rows);
+            _fastFailureLogged = true;
+        }
+        return false;
+    }
+    if (!_fastDecoderLogged) {
+        Serial.printf("JPEG: Adv scaled decode %dx%d in display buffer\n", stride, rows);
+        _fastDecoderLogged = true;
+    }
+
+    // Expanding from bottom to top leaves unread source rows intact.
+    for (int y = rect.height - 1; y >= 0; --y) {
+        const uint16_t* source = pixels + (y * rows / rect.height) * stride;
+        for (int x = 0; x < rect.width; ++x) {
+            const int sourceX = x * stride / rect.width;
+            _outputRow[x] = source[mirrorHorizontal ? stride - 1 - sourceX : sourceX];
+        }
+        uint16_t* row = pixels + canvasWidth * (rect.y + y);
+        std::fill_n(row, rect.x, 0);
+        std::copy_n(_outputRow, rect.width, row + rect.x);
+        std::fill(row + rect.x + rect.width, row + canvasWidth, 0);
+    }
+    std::fill_n(pixels, rect.y * canvasWidth, 0);
+    std::fill(pixels + (rect.y + rect.height) * canvasWidth, pixels + dst.height() * canvasWidth, 0);
+    return true;
+}
+#endif
+
+#ifndef RVF_CARDPUTER_ADV
 bool JpegDecoder::renderCenterCrop(int decodedWidth, int decodedHeight) {
     if (_dst == nullptr || decodedWidth <= 0 || decodedHeight <= 0 ||
         decodedWidth > JPEG_DECODE_WIDTH || decodedHeight > JPEG_DECODE_HEIGHT) {
@@ -190,6 +312,7 @@ bool JpegDecoder::renderCenterCrop(int decodedWidth, int decodedHeight) {
     _dst->endWrite();
     return true;
 }
+#endif
 
 bool JpegDecoder::readJpegDimensions(const uint8_t* data,
                                      size_t length,
