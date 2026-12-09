@@ -5,6 +5,9 @@
 #include <cstring>
 
 #include <esp_heap_caps.h>
+#ifdef RVF_CARDPUTER_ADV
+#include <M5Cardputer.h>
+#endif
 
 #include "camera/CameraRegistry.h"
 #include "ui/UiTheme.h"
@@ -31,7 +34,11 @@ bool DisplayUi::begin() {
     cfg.internal_mic = false;
     cfg.internal_rtc = false;
     cfg.internal_spk = rvf::UiTheme::kSoundEnabled;
+#ifdef RVF_CARDPUTER_ADV
+    M5Cardputer.begin(cfg, true);
+#else
     M5.begin(cfg);
+#endif
 
     _canvas.setColorDepth(16);
     _canvasUsePsram = psramFound();
@@ -52,12 +59,11 @@ bool DisplayUi::begin() {
 
 bool DisplayUi::createCanvasFor(rvf::UiOrientation orientation) {
     const uint8_t primaryRotation = orientation == rvf::UiOrientation::Portrait ? 0 : 1;
-    const uint8_t alternateRotation = orientation == rvf::UiOrientation::Portrait ? 2 : 3;
     M5.Display.setRotation(primaryRotation);
-    bool shapeMatches = orientation == rvf::UiOrientation::Portrait
+    const bool shapeMatches = orientation == rvf::UiOrientation::Portrait
                             ? M5.Display.width() < M5.Display.height()
                             : M5.Display.width() > M5.Display.height();
-    if (!shapeMatches) M5.Display.setRotation(alternateRotation);
+    if (!shapeMatches) M5.Display.setRotation(primaryRotation ^ 1);
 
     const int16_t width = M5.Display.width();
     const int16_t height = M5.Display.height();

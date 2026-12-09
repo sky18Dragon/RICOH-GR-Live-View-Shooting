@@ -2,7 +2,9 @@
 
 #include <Arduino.h>
 #include <M5Unified.h>
+#ifndef RVF_CARDPUTER_ADV
 #include <esp_jpeg_dec.h>
+#endif
 
 #if __has_include("config.h")
 #include "config.h"
@@ -35,10 +37,18 @@ public:
     const String& lastError() const;
 
 private:
+#ifndef RVF_CARDPUTER_ADV
     jpeg_dec_handle_t _jpeg = nullptr;
     uint8_t* _outputBuffer = nullptr;
     size_t _outputCapacity = 0;
     LovyanGFX* _dst = nullptr;
+    bool _mirrorHorizontal = false;
+    uint16_t _mirrorRow[JPEG_DECODE_WIDTH] = {};
+    bool ensureDecoder();
+    bool renderCenterCrop(int decodedWidth, int decodedHeight);
+#else
+    uint16_t _mirrorRow[DISPLAY_WIDTH] = {};
+#endif
     uint32_t _lastDecodeMs = 0;
     int _lastWidth = 0;
     int _lastHeight = 0;
@@ -46,11 +56,7 @@ private:
 
     int _displayW = DISPLAY_WIDTH;
     int _displayH = DISPLAY_HEIGHT;
-    bool _mirrorHorizontal = false;
-    uint16_t _mirrorRow[JPEG_DECODE_WIDTH] = {};
 
     bool setError(const char* error);
-    bool ensureDecoder();
-    bool renderCenterCrop(int decodedWidth, int decodedHeight);
     static bool readJpegDimensions(const uint8_t* data, size_t length, int& width, int& height);
 };

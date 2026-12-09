@@ -1,6 +1,8 @@
 #include <Arduino.h>
+#ifndef RVF_CARDPUTER_ADV
 #include <M5PM1.h>
 #include <Wire.h>
+#endif
 #include <esp_heap_caps.h>
 
 #include "ble_pairing_policy.h"
@@ -29,11 +31,13 @@ DisplayUi ui;
 Buttons buttons;
 JpegDecoder decoder;
 AppSettingsStore settingsStore;
+#ifndef RVF_CARDPUTER_ADV
 M5PM1 stickPower;
+#endif
 rvf::RicohDriver ricohDriver;
 rvf::ICameraDriver& camera = ricohDriver;
 
-// StickS3 side of the app: buttons, screen, power and serial log.
+// Board side of the app: buttons, screen, power and serial log.
 class AppPlatform : public rvf::IAppPlatform {
 public:
   uint32_t nowMs() override;
@@ -54,7 +58,12 @@ AppPlatform appPlatform;
 rvf::AppRuntime runtime(camera, appPlatform);
 rvf::SystemSupervisor systemSupervisor;
 rvf::UiCoordinator uiCoordinator;
-rvf::OrientationTracker orientationTracker(rvf::UiOrientation::Portrait);
+#ifdef RVF_CARDPUTER_ADV
+constexpr auto initialOrientation = rvf::UiOrientation::Landscape;
+#else
+constexpr auto initialOrientation = rvf::UiOrientation::Portrait;
+#endif
+rvf::OrientationTracker orientationTracker(initialOrientation);
 rvf::UiSoundPlayer uiSound;
 uint8_t* frameBuffer = nullptr;
 
@@ -65,6 +74,7 @@ int16_t jpegViewportWidth = 0;
 int16_t jpegViewportHeight = 0;
 
 // M5PM1 power-management chip and its PWR button long-press tracking.
+#ifndef RVF_CARDPUTER_ADV
 struct StickPowerState {
   uint32_t buttonLastPollAt = 0;
   uint32_t buttonPressedSince = 0;
@@ -72,6 +82,7 @@ struct StickPowerState {
   bool ready = false;
 };
 StickPowerState pmic;
+#endif
 
 // Decoded-frame counters for the preview FPS overlay.
 struct FpsState {
@@ -167,6 +178,7 @@ void serviceDevicePowerIndicator(uint32_t nowMs) {
   devicePower.sampleChargingNext = !devicePower.sampleChargingNext;
 }
 
+#ifndef RVF_CARDPUTER_ADV
 bool beginStickPower() {
   const int8_t sda = M5.getPin(m5::pin_name_t::in_i2c_sda);
   const int8_t scl = M5.getPin(m5::pin_name_t::in_i2c_scl);
@@ -229,6 +241,7 @@ bool pollStickPowerHold() {
   }
   return false;
 }
+#endif
 
 void showStatusIfChanged(const String& line1,
                          const String& line2 = String(),
@@ -322,16 +335,16 @@ int32_t pollPasskeyButtonEntry(rvf::PasskeyPollAction action, bool& resetRequest
   }
 
   bool changed = false;
-  if (M5.BtnA.wasClicked()) {
+  if (buttons.buttonA().wasClicked()) {
     passkeyUi.entry.shortPress();
     changed = true;
-  } else if (M5.BtnB.wasClicked()) {
+  } else if (buttons.buttonB().wasClicked()) {
     changed = true;
     if (passkeyUi.entry.confirmDigit() == PasskeyEntryStatus::Complete) {
       showPasskeyEntryUi();
       return passkeyUi.entry.code();
     }
-  } else if (M5.BtnA.wasHold()) {
+  } else if (buttons.buttonA().wasHold()) {
     changed = true;
     if (passkeyUi.entry.submit() == PasskeyEntryStatus::Complete) {
       showPasskeyEntryUi();
@@ -498,7 +511,7 @@ rvf::PreviewRenderResult renderLivePreviewFrame(const uint8_t* data, size_t len)
   return result;
 }
 
-void shutdownStickS3() {
+void shutdownDevice() {
   static bool shuttingDown = false;
   if (shuttingDown) {
     return;
@@ -508,6 +521,7 @@ void shutdownStickS3() {
   Serial.println("Power: shutdown requested");
   camera.shutdown();
 
+#ifndef RVF_CARDPUTER_ADV
   ui.showBoot("Release PWR...");
   const uint32_t startMs = millis();
   while (isStickPowerButtonPressed() && (millis() - startMs) < POWER_BUTTON_RELEASE_WAIT_MS) {
@@ -528,6 +542,9 @@ void shutdownStickS3() {
     }
     delay(300);
   }
+#else
+  M5.Display.setBrightness(0);
+#endif
   M5.Power.powerOff();
   while (true) {
     delay(1000);
@@ -641,8 +658,14 @@ AppCameraHost cameraHost;
 
 uint32_t AppPlatform::nowMs() { return millis(); }
 ButtonEvents AppPlatform::pollButtons() { return buttons.poll(); }
-bool AppPlatform::pollPowerButtonHold() { return pollStickPowerHold(); }
-void AppPlatform::shutdown() { shutdownStickS3(); }
+bool AppPlatform::pollPowerButtonHold() {
+#ifdef RVF_CARDPUTER_ADV
+  return false;
+#else
+  return pollStickPowerHold();
+#endif
+}
+void AppPlatform::shutdown() { shutdownDevice(); }
 void AppPlatform::serviceDevicePower() { serviceDevicePowerIndicator(millis()); }
 void AppPlatform::refreshUi() { updateUi(); }
 void AppPlatform::refreshUi(const ButtonEvents& input) { updateUi(input); }
@@ -663,7 +686,7 @@ void setup() {
     Serial.println("UI: initial Canvas creation failed");
   }
   uiCoordinator.begin(millis());
-  orientationTracker.reset(rvf::UiOrientation::Portrait, millis());
+  orientationTracker.reset(initialOrientation, millis());
   imuAvailable = rvf::UiTheme::kOrientationEnabled && M5.Imu.isEnabled();
   orientationTracker.setAvailable(imuAvailable);
   Serial.printf("UI: IMU %s; fallback=%s\n",
@@ -673,7 +696,9 @@ void setup() {
   ui.showBoot(FIRMWARE_BOOT_MESSAGE);
   waitForSerialConsole();
 
+#ifndef RVF_CARDPUTER_ADV
   beginStickPower();
+#endif
   serviceDevicePowerIndicator(millis());
   buttons.begin();
   decoder.begin();
@@ -683,6 +708,11 @@ void setup() {
   camera.begin(cameraHost);
   restoreDisplaySettings();
 
+#ifdef RVF_CARDPUTER_ADV
+  const auto frameBufferStorage = rvf::PreviewFrameBufferStorage::InternalRam;
+  frameBuffer = static_cast<uint8_t*>(heap_caps_malloc(
+      FRAME_BUFFER_SIZE, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+#else
   if (!psramFound()) {
     LOGLINE_W("MEM", "PSRAM not found; JPEG buffer allocation may fail");
     ui.showError("PSRAM not found");
@@ -694,6 +724,7 @@ void setup() {
     frameBufferStorage = rvf::PreviewFrameBufferStorage::InternalRam;
     frameBuffer = static_cast<uint8_t*>(heap_caps_malloc(FRAME_BUFFER_SIZE, MALLOC_CAP_8BIT));
   }
+#endif
   if (frameBuffer == nullptr) {
     LOGLINE_E("MEM", "Failed to allocate JPEG frame buffer");
     ui.showError("Frame buffer alloc failed");

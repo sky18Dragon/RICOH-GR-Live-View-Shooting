@@ -25,7 +25,11 @@
 constexpr uint16_t DISPLAY_WIDTH = 240;
 constexpr uint16_t DISPLAY_HEIGHT = 135;
 
+#ifdef RVF_CARDPUTER_ADV
+constexpr size_t FRAME_BUFFER_SIZE = 96 * 1024;
+#else
 constexpr size_t FRAME_BUFFER_SIZE = 256 * 1024;
+#endif
 constexpr size_t STREAM_READ_BUFFER_SIZE = 8192;
 
 constexpr uint32_t WIFI_CONNECT_TIMEOUT_MS = 15000;
@@ -147,7 +151,11 @@ constexpr uint8_t FIRST_BOOT_BLE_PAIRING_ATTEMPTS = 12;
 #endif
 constexpr uint32_t SERIAL_BOOT_WAIT_MS = RVF_SERIAL_BOOT_WAIT_MS;
 constexpr uint32_t SERIAL_BAUD = 115200;
+#ifdef RVF_CARDPUTER_ADV
+constexpr const char* FIRMWARE_BANNER = "RICOH GR Cardputer Adv Remote Viewfinder V2";
+#else
 constexpr const char* FIRMWARE_BANNER = "RICOH GR StickS3 Remote Viewfinder V2";
+#endif
 constexpr const char* FIRMWARE_BOOT_MESSAGE = "V2 booting...";
 constexpr uint32_t CAMERA_POWER_OFF_COOLDOWN_MS = 15000;
 constexpr uint32_t CAMERA_POWER_OFF_PROBE_BACKOFF_MS = 8000;

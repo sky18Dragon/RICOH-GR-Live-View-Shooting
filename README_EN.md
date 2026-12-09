@@ -31,6 +31,14 @@ GR III/IV use BLE for identification, pairing, WLAN control, and shutter. GR II 
 
 See the [project architecture](docs/project_overview.md), [BLE protocol notes](docs/ricoh_ble_protocol.md), and [known issues](docs/known_issues.md) for evidence boundaries and safety rules.
 
+## Cardputer Adv
+
+The Cardputer Adv build uses the GR II, GR III family, and GR IV family connection flows below. The hardware verification in the table above applies to the StickS3. The Adv build receives JPEG frames in a 96 KiB internal-RAM buffer and decodes in blocks into the display buffer. It skips frames larger than 96 KiB.
+
+- Build with `pio run -e m5stack-cardputer-adv`. Copy `.pio/build/m5stack-cardputer-adv/firmware.bin` onto a FAT32 microSD card to install it with M5Launcher or SmartBoot.
+- To flash over USB, switch the device off, hold G0 while plugging in a USB-C data cable, and run `pio run -e m5stack-cardputer-adv -t upload`. This writes the Adv application and partition table.
+- Keyboard keys `A` and `B` replace Button A and Button B. On first boot, press `B` to choose the camera generation and `A` to confirm. During use, press `A` to shoot. Tap `B` to mirror, double-tap to lock live view, or hold for three seconds to clear pairing. Use the side switch for power.
+
 ## Features
 
 - First-time model guide with an isolated GR II Wi-Fi-only path and GR III/IV BLE paths.

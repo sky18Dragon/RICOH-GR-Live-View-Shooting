@@ -31,6 +31,14 @@ GR III/IV 使用 BLE 完成机型识别、配对、WLAN 控制与快门，GR II 
 
 详细的证据范围和安全约束参见 [项目架构](docs/project_overview.md)、[BLE 协议说明](docs/ricoh_ble_protocol.md) 和 [已知问题](docs/known_issues.md)。
 
+## Cardputer Adv
+
+Cardputer Adv 版沿用下文的 GR II、GR III 系列和 GR IV 系列连接流程。上表的实机验证记录来自 StickS3。Adv 使用 96 KiB 片内 RAM 接收 JPEG 帧，并把解码结果分块写进显示缓冲。超过 96 KiB 的帧会跳过。
+
+- 用 `pio run -e m5stack-cardputer-adv` 编译。将生成的 `.pio/build/m5stack-cardputer-adv/firmware.bin` 放到 FAT32 microSD 卡上，通过 M5Launcher 或 SmartBoot 安装。
+- 要通过 USB 直接烧录，关闭设备侧边电源开关，按住 G0 插入 USB-C 数据线，然后运行 `pio run -e m5stack-cardputer-adv -t upload`。直接烧录会写入 Adv 版应用和分区表。
+- 键盘上的 `A` 对应 Button A，`B` 对应 Button B。首次启动用 `B` 选相机代际，按 `A` 确认。正常使用时，`A` 拍摄，`B` 单击镜像、双击锁定实时取景、长按三秒清除配对。侧边开关控制电源。
+
 ## 主要功能
 
 - 首次机型引导，GR II Wi-Fi-only 与 GR III/IV BLE 路径完全隔离。
