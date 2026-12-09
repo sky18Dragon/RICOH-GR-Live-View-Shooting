@@ -19,6 +19,7 @@ jobs:
       matrix:
         environment:
           - m5stack-sticks3
+          - m5stack-cardputer-adv
           # Single-model firmware; building them is the per-model coupling check.
           - sticks3-ricoh-gr2
           - sticks3-ricoh-gr3

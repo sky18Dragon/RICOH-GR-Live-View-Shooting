@@ -24,6 +24,7 @@ public:
     virtual void refreshUi(const ButtonEvents& input) = 0;
     virtual void superviseSystem() = 0;
     virtual void toggleDisplayMirror() = 0;
+    virtual bool displayMirrored() const { return false; }
     // Yields once at the end of a loop pass.
     virtual void idle() = 0;
     virtual void log(const char* text) = 0;      // as-is
@@ -52,6 +53,8 @@ public:
     UiOrientation applyPreviewOrientation(UiOrientation sensed);
     void toggleKeyboardPreview();
     void stopKeyboardPreview();
+    PreviewOverlayMode previewOverlayMode() const { return _previewOverlayMode; }
+    PreviewFocusPoint previewFocusPoint() const { return _previewFocusPoint; }
 
     void requestModelSelection(CameraModelId defaultModel);
     void releaseLiveViewLock() { _liveViewLocked = false; }
@@ -62,6 +65,8 @@ private:
     void handleButtons();
     void serviceProvisioning();
     void toggleLiveViewLock();
+    bool handleKeyboardNavigation(UserCommand command);
+    void movePreviewFocusPoint(int dx, int dy);
 
     ICameraDriver& _camera;
     IAppPlatform& _platform;
@@ -69,6 +74,9 @@ private:
     PairingGuide _pairingGuide;
     bool _liveViewLocked = false;
     bool _keyboardPreviewEnabled = true;
+    PreviewOverlayMode _previewOverlayMode = PreviewOverlayMode::Guides;
+    bool _previewFocusPointSelected = false;
+    PreviewFocusPoint _previewFocusPoint;
 };
 
 }  // namespace rvf

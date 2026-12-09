@@ -14,8 +14,8 @@ public:
     rvf::UiOrientation orientation() const { return _orientation; }
 
     void render(const rvf::UiViewModel& view);
-    LovyanGFX* beginLiveFrame();
-    void renderLiveFrameOverlay(const rvf::UiViewModel& view);
+    M5Canvas* beginLiveFrame();
+    void renderLiveFrameOverlay(const rvf::UiViewModel& view, rvf::PreviewRect preview);
     void finishLiveFrame(bool push);
 
     void showBoot(const char* message = nullptr);
@@ -51,6 +51,9 @@ private:
     void drawError(const rvf::UiViewModel& view);
     void drawBatteryIndicator(const rvf::UiViewModel& view);
     void drawShutterOverlay(const rvf::UiViewModel& view);
+#ifdef RVF_CARDPUTER_ADV
+    void drawShutterHint(int x, int y);
+#endif
     void drawCenteredText(const char* text, int16_t y, uint16_t color);
     uint32_t renderIntervalMs(rvf::UiScene scene) const;
     void updateBacklight(const rvf::UiViewModel& view);

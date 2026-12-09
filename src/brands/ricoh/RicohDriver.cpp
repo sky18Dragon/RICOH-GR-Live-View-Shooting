@@ -61,6 +61,7 @@ CameraProps cameraProps;
 RicohBleWifiCredentials pendingFreshWifiCredentials;
 #ifdef RVF_CARDPUTER_ADV
 char previewSetupError[72] = {};
+const rvf::PreviewFocusPoint* requestedShutterPoint = nullptr;
 #endif
 // The registry's preselected model, offered when nothing else is known.
 RicohProtocolGeneration defaultPairingGeneration() {
@@ -1454,6 +1455,9 @@ bool cameraSupportsWifiOnlyLandscape() {
 // Landscape shoots over HTTP only, including the moments where BLE is still
 // up bringing the access point online.
 bool shutterUsesHttp() {
+#ifdef RVF_CARDPUTER_ADV
+  if (requestedShutterPoint != nullptr) return true;
+#endif
   return storedCameraIsWifiOnly() || bleParkedForPreview ||
          (flowController.previewRequested() && cameraSupportsWifiOnlyLandscape());
 }
@@ -1653,7 +1657,11 @@ void applyLiveViewSpotFocusSetting() {
 #endif
 
 bool openLiveViewForController() {
-  grApi.setLiveViewMaxFps(storedCameraProtocol().liveViewWithoutMaxFps ? 0 : LIVEVIEW_MAX_FPS);
+  uint8_t maxFps = LIVEVIEW_MAX_FPS;
+#ifdef RVF_CARDPUTER_ADV
+  if (knownCameraProtocol().generation == RicohProtocolGeneration::Gr4Family) maxFps = 12;
+#endif
+  grApi.setLiveViewMaxFps(storedCameraProtocol().liveViewWithoutMaxFps ? 0 : maxFps);
 #ifdef RVF_CARDPUTER_ADV
   constexpr uint32_t internalHeap = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
   Serial.printf("LiveView: requesting stream channel=%u gateway=%s free_internal=%u largest_internal=%u\n",
@@ -1698,6 +1706,13 @@ void onLiveViewOpenedForController() {
   lastLiveViewActivityAt = lastFrameAt;
   liveViewStallRecycleCount = 0;
   previewFrameBuffer.resetRuntimeStats();
+#ifdef RVF_CARDPUTER_ADV
+  if (storedCameraProtocol().generation == RicohProtocolGeneration::Gr4Family) {
+    deferredPropsRefreshAfter = 0;
+    Serial.println("LiveView: connected; using BLE status during GR IV preview");
+    return;
+  }
+#endif
   if (cameraProps.ok) {
     deferredPropsRefreshAfter = 0;
     Serial.println("LiveView: connected; props already loaded");
@@ -1809,6 +1824,18 @@ bool retryShutterAfterGr3StartupMode() {
 
 bool shootAutofocusForController() {
   g_host->onShutterStarted();
+#ifdef RVF_CARDPUTER_ADV
+  if (requestedShutterPoint != nullptr) {
+    const auto point = *requestedShutterPoint;
+    // The camera can close its MJPEG connection when shooting with a named
+    // AF point. Close it first, then use the existing post-capture reopen path.
+    wifiPreview.stopPreview();
+    const bool acknowledged = grApi.shoot(HTTP_SHOOT_TIMEOUT_MS, point.x, point.y);
+    Serial.printf("Enter: WiFi AF shutter point=%u,%u acknowledged=%d\n",
+                  static_cast<unsigned>(point.x), static_cast<unsigned>(point.y), acknowledged);
+    return acknowledged;
+  }
+#endif
   if (storedCameraProtocol().httpShutterUsesGrRemoteSequence) {
     Serial.println("Button A: GR II shutter over official GR Remote HTTP sequence");
     return shootGr2(grApi, PROPS_TIMEOUT_MS);
@@ -2330,6 +2357,11 @@ rvf::RicohFlowActions makeAppFlowActions() {
 }
 
 void refreshPropsIfDue(bool force) {
+#ifdef RVF_CARDPUTER_ADV
+  // A second HTTP request during the GR IV stream can close its MJPEG socket.
+  if (storedCameraProtocol().generation == RicohProtocolGeneration::Gr4Family &&
+      wifiPreview.isPreviewRunning()) return;
+#endif
   const char* fixedModelLabel = storedCameraProtocol().fixedModelLabel;
   if (fixedModelLabel != nullptr) {
     // The official GR Remote uses /v1/params/device rather than /v1/props.
@@ -2915,6 +2947,28 @@ void RicohDriver::resetPairing() {
 
 void RicohDriver::shoot() {
   flowController.handleUserCommand(makeAppFlowActions(), UserCommand::Shoot);
+}
+
+bool RicohDriver::supportsPreviewFocusPoint() const {
+#ifdef RVF_CARDPUTER_ADV
+  return knownCameraProtocol().generation == RicohProtocolGeneration::Gr4Family;
+#else
+  return false;
+#endif
+}
+
+void RicohDriver::shootAt(PreviewFocusPoint point) {
+#ifdef RVF_CARDPUTER_ADV
+  if (supportsPreviewFocusPoint()) {
+    requestedShutterPoint = &point;
+    shoot();
+    requestedShutterPoint = nullptr;
+    return;
+  }
+#else
+  (void)point;
+#endif
+  shoot();
 }
 
 void RicohDriver::shutdown() {

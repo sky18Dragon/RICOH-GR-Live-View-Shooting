@@ -33,14 +33,15 @@ GR III/IV 使用 BLE 完成机型识别、配对、WLAN 控制与快门，GR II 
 
 ## Cardputer Adv
 
-Cardputer Adv 的菜单、配对、遥控和取景都使用横屏。配对完成后默认开启取景，可通过键盘切换模式。Adv 使用 64 KiB 片内 RAM 接收 JPEG 帧，并把解码结果分块写进显示缓冲。超过 64 KiB 的帧会跳过。已与 GR IV 实机验证 2.4 GHz 下的 720×480 取景。
+Cardputer Adv 的菜单、配对、遥控和取景都使用横屏。配对完成后默认开启取景，可通过键盘切换模式。Adv 使用 48 KiB 片内 RAM 接收 JPEG 帧，超过这个大小的帧会跳过。GR IV 在 2.4 GHz 下发送 720×480 取景帧，Adv 按 180×120 解码，再等比铺到屏幕上。
 
 - 用 `pio run -e m5stack-cardputer-adv` 编译。将生成的 `.pio/build/m5stack-cardputer-adv/firmware.bin` 放到 FAT32 microSD 卡上，通过 M5Launcher 或 SmartBoot 安装。
-- 要通过 USB 直接烧录，关闭设备侧边电源开关，按住 G0 插入 USB-C 数据线，然后运行 `pio run -e m5stack-cardputer-adv -t upload`。直接烧录会写入 Adv 版应用和分区表。
+- 要通过 USB 安装独立固件，关闭设备侧边电源开关，按住 G0 插入 USB-C 数据线，然后运行 `pio run -e m5stack-cardputer-adv -t upload`。这会重写引导程序、分区表和应用。要保留 M5Launcher 或 SmartBoot，请使用上面的 microSD 安装方式。
 - 首次启动用 `,` / `/` 选相机代际，按 `Enter` 确认。GR III / IIIx 的六位配对码直接用数字键输入，`Del` 修改，`Enter` 提交，`Esc` 取消。
 - GR II 先在相机上开启 Wi‑Fi。Adv 显示配网页后按 `Enter`，输入相机显示的网络名称和密码。按 `Tab` 切换输入栏，在密码栏按 `Enter` 连接。也可用下文的手机配网方式。
 - GR IV 取景需要相机热点使用 **2.4 GHz**。在 GR WORLD 的相机设置里打开「无线 LAN 通信设置」，将「通信带宽」设为 **2.4 GHz**。如果 Adv 显示 `Camera WiFi not found`，检查此设置，再按 `V` 重试。[理光 GR WORLD 常见问题](https://www.ricoh-imaging.co.jp/english/support/qa/gr-world/)
-- `Space` 或 `A` 拍摄，`V` 切换取景与遥控，`M` 镜像。单击 `B` 也能镜像，双击 `B` 也能切换取景。长按 `B` 三秒清除配对，侧边开关控制电源。
+- `Enter` 拍摄，`Esc` 或 `Del` 返回遥控，`V` 重开取景。默认显示三分线和对焦框。按 `Space` 加上电量和快门提示，再按一次只显示画面，第三次回到默认。三个档位使用相同的取景尺寸。
+- GR IV 取景时用方向键（`;`、`,`、`.`、`/` 对应上、左、下、右）移动对焦点，再按 `Enter` 向相机发送含选中坐标的对焦拍摄命令。`M` 镜像，长按 `B` 三秒清除配对。
 
 ## 主要功能
 

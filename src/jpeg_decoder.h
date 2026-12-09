@@ -2,9 +2,13 @@
 
 #include <Arduino.h>
 #include <M5Unified.h>
-#ifndef RVF_CARDPUTER_ADV
+#ifdef RVF_CARDPUTER_ADV
+#include <JPEGDEC.h>
+#else
 #include <esp_jpeg_dec.h>
 #endif
+
+#include "ui/UiTypes.h"
 
 #if __has_include("config.h")
 #include "config.h"
@@ -29,12 +33,15 @@
 class JpegDecoder {
 public:
     bool begin();
-    bool drawFrame(LovyanGFX* dst, const uint8_t* data, size_t length, bool mirrorHorizontal = false);
+    bool drawFrame(M5Canvas* dst, const uint8_t* data, size_t length, bool mirrorHorizontal = false);
 
     uint32_t lastDecodeMs() const;
     int lastWidth() const;
     int lastHeight() const;
     const String& lastError() const;
+#ifdef RVF_CARDPUTER_ADV
+    rvf::PreviewRect previewRect() const { return _previewRect; }
+#endif
 
 private:
 #ifndef RVF_CARDPUTER_ADV
@@ -47,7 +54,13 @@ private:
     bool ensureDecoder();
     bool renderCenterCrop(int decodedWidth, int decodedHeight);
 #else
-    uint16_t _mirrorRow[DISPLAY_WIDTH] = {};
+    bool drawFastFrame(M5Canvas& dst, const uint8_t* data, size_t length, bool mirrorHorizontal);
+    static int storeJpegBlock(JPEGDRAW* block);
+    JPEGDEC _jpeg;
+    bool _fastDecoderLogged = false;
+    bool _fastFailureLogged = false;
+    rvf::PreviewRect _previewRect{};
+    uint16_t _outputRow[DISPLAY_WIDTH] = {};
 #endif
     uint32_t _lastDecodeMs = 0;
     int _lastWidth = 0;

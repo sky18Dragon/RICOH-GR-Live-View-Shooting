@@ -18,6 +18,9 @@ enum class UserCommand {
     Confirm,
     Up,
     Down,
+    Left,
+    Right,
+    CyclePreviewOverlay,
 };
 
 inline const char* userCommandName(UserCommand command) {
@@ -37,6 +40,9 @@ inline const char* userCommandName(UserCommand command) {
         case UserCommand::Confirm: return "Confirm";
         case UserCommand::Up: return "Up";
         case UserCommand::Down: return "Down";
+        case UserCommand::Left: return "Left";
+        case UserCommand::Right: return "Right";
+        case UserCommand::CyclePreviewOverlay: return "CyclePreviewOverlay";
     }
     return "Unknown";
 }

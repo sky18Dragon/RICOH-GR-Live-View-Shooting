@@ -24,6 +24,8 @@ public:
     bool confirmModel(CameraModelId model) override;
     void resetPairing() override;
     void shoot() override;
+    bool supportsPreviewFocusPoint() const override;
+    void shootAt(PreviewFocusPoint point) override;
     void shutdown() override;
 
     bool provisioningActive() const override;

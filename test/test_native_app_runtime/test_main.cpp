@@ -172,6 +172,61 @@ void testPreviewIntentFollowsOrientationLockAndGuide() {
   TEST_ASSERT_TRUE(f.camera.lastPreviewModelSelection);
 }
 
+void testPreviewKeyboardNavigationKeepsOverlayAndCaptureIndependent() {
+  std::vector<std::string> calls;
+  SimCameraDriver camera{calls};
+  FakeAppPlatform platform{calls};
+  AppRuntime runtime{camera, platform, rvf::PreviewControl::Keyboard};
+  camera.previewActiveResult = true;
+  camera.previewFocusPointSupported = true;
+  platform.mirrored = true;
+
+  const auto cycleOverlay = [&] {
+    platform.nextButtons.menuCommand = rvf::UserCommand::CyclePreviewOverlay;
+    runtime.tick();
+  };
+  TEST_ASSERT_TRUE(runtime.previewOverlayMode() == rvf::PreviewOverlayMode::Guides);
+  cycleOverlay();
+  TEST_ASSERT_TRUE(runtime.previewOverlayMode() == rvf::PreviewOverlayMode::Full);
+  runtime.applyPreviewOrientation(UiOrientation::Portrait);
+  TEST_ASSERT_TRUE(camera.lastPreviewLandscape);
+
+  platform.nextButtons.menuCommand = rvf::UserCommand::Right;
+  runtime.tick();
+  platform.nextButtons.menuCommand = rvf::UserCommand::Up;
+  runtime.tick();
+  TEST_ASSERT_EQUAL_UINT8(55, runtime.previewFocusPoint().x);
+  TEST_ASSERT_EQUAL_UINT8(45, runtime.previewFocusPoint().y);
+
+  cycleOverlay();
+  TEST_ASSERT_TRUE(runtime.previewOverlayMode() == rvf::PreviewOverlayMode::Clean);
+  platform.nextButtons.buttonADown = true;
+  platform.nextButtons.menuCommand = rvf::UserCommand::Confirm;
+  runtime.tick();
+  TEST_ASSERT_EQUAL_UINT8(45, camera.lastShotPoint.x);
+  TEST_ASSERT_EQUAL_UINT8(45, camera.lastShotPoint.y);
+  TEST_ASSERT_TRUE(runtime.previewOverlayMode() == rvf::PreviewOverlayMode::Clean);
+
+  cycleOverlay();
+  TEST_ASSERT_TRUE(runtime.previewOverlayMode() == rvf::PreviewOverlayMode::Guides);
+  TEST_ASSERT_EQUAL_UINT8(55, runtime.previewFocusPoint().x);
+  TEST_ASSERT_EQUAL_UINT8(45, runtime.previewFocusPoint().y);
+  cycleOverlay();
+
+  platform.nextButtons.menuCommand = rvf::UserCommand::Back;
+  runtime.tick();
+  runtime.applyPreviewOrientation(UiOrientation::Landscape);
+  TEST_ASSERT_FALSE(camera.lastPreviewLandscape);
+  TEST_ASSERT_EQUAL_UINT8(50, runtime.previewFocusPoint().x);
+  runtime.toggleKeyboardPreview();
+  TEST_ASSERT_TRUE(runtime.previewOverlayMode() == rvf::PreviewOverlayMode::Guides);
+
+  runtime.requestModelSelection(rvf::cameraModelAt(0).id);
+  platform.nextButtons.menuCommand = rvf::UserCommand::Right;
+  runtime.tick();
+  TEST_ASSERT_EQUAL_UINT(1, runtime.pairingGuide().selectedIndex());
+}
+
 void testModelPickerConsumesInputAndConfirmsTheSelection() {
   Fixture f;
   f.runtime.requestModelSelection(rvf::cameraModelAt(rvf::defaultCameraModelIndex()).id);
@@ -291,6 +346,7 @@ int main() {
   RUN_TEST(testMirrorToggleIsAPlatformAction);
   RUN_TEST(testPreviewIntentFollowsOrientationLockAndGuide);
   RUN_TEST(testKeyboardPreviewTogglesIndependentlyOfPosture);
+  RUN_TEST(testPreviewKeyboardNavigationKeepsOverlayAndCaptureIndependent);
   RUN_TEST(testModelPickerConsumesInputAndConfirmsTheSelection);
   RUN_TEST(testStartupShowsThePickerWhenNoCameraIsConfigured);
   RUN_TEST(testProvisioningPassOwnsTheLoop);

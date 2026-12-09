@@ -25,6 +25,11 @@ struct PreviewRenderResult {
     int height = 0;
 };
 
+struct PreviewFocusPoint {
+    uint8_t x = 50;
+    uint8_t y = 50;
+};
+
 // What the camera driver needs from the device it runs on: screen, buttons
 // and model selection. The driver never touches display or input directly.
 class ICameraHost {
@@ -111,6 +116,8 @@ public:
     virtual bool confirmModel(CameraModelId model) = 0;
     virtual void resetPairing() = 0;
     virtual void shoot() = 0;
+    virtual bool supportsPreviewFocusPoint() const { return false; }
+    virtual void shootAt(PreviewFocusPoint) { shoot(); }
     virtual void shutdown() = 0;
 
     // Wi-Fi provisioning portal for cameras without BLE.

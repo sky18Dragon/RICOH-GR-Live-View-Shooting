@@ -33,14 +33,15 @@ See the [project architecture](docs/project_overview.md), [BLE protocol notes](d
 
 ## Cardputer Adv
 
-The Cardputer Adv uses a landscape screen for selection, pairing, remote control, and live view. Live view starts enabled after pairing and can be toggled with the keyboard. The Adv build receives JPEG frames in a 64 KiB internal-RAM buffer and decodes in blocks into the display buffer. It skips frames larger than 64 KiB. Continuous 720×480 live view over 2.4 GHz was verified on a GR IV.
+The Cardputer Adv uses a landscape screen for selection, pairing, remote control, and live view. Live view starts enabled after pairing and can be toggled with the keyboard. The Adv receives JPEG frames in a 48 KiB internal-RAM buffer and skips larger frames. The GR IV sends 720×480 frames over 2.4 GHz. The Adv decodes them at 180×120 and fits them to its display.
 
 - Build with `pio run -e m5stack-cardputer-adv`. Copy `.pio/build/m5stack-cardputer-adv/firmware.bin` onto a FAT32 microSD card to install it with M5Launcher or SmartBoot.
-- To flash over USB, switch the device off, hold G0 while plugging in a USB-C data cable, and run `pio run -e m5stack-cardputer-adv -t upload`. This writes the Adv application and partition table.
+- To install standalone firmware over USB, switch the device off, hold G0 while plugging in a USB-C data cable, and run `pio run -e m5stack-cardputer-adv -t upload`. This rewrites the bootloader, partition table, and application. To keep M5Launcher or SmartBoot, use the microSD installation method above.
 - On first boot, use `,` and `/` to select your camera generation and `Enter` to confirm. For GR III / IIIx, enter the six-digit pairing code with the number keys. Use `Del` to correct it, `Enter` to submit and `Esc` to cancel.
 - For GR II, enable Wi-Fi on the camera. Press `Enter` on the Adv setup screen and type the camera's network name and password. Use `Tab` to switch fields and `Enter` in the password field to connect. The phone setup flow below also works.
 - GR IV live view requires the camera hotspot to use **2.4 GHz**. In the camera settings in GR WORLD, open **Wireless LAN Communication Settings** and set **Communication Bandwidth** to **2.4 GHz**. If the Adv displays `Camera WiFi not found`, check this setting and press `V` to retry. [Ricoh GR WORLD FAQ](https://www.ricoh-imaging.co.jp/english/support/qa/gr-world/)
-- Press `Space` or `A` to shoot, `V` to switch between live view and remote shooting, or `M` to mirror. Tap `B` to mirror, double-tap to switch modes, or hold it for three seconds to clear pairing. Use the side switch for power.
+- Press `Enter` to shoot, `Esc` or `Del` to return to remote mode, or `V` to reopen live view. Live view starts with the thirds grid and focus box. Press `Space` to add the battery indicator and shutter hint, again for a clean image, and a third time to return to the guides. All three modes use the same preview area.
+- On the GR IV, move the focus point with the arrow keys (`;`, `,`, `.`, `/` for up, left, down, right), then press `Enter` to send a focus-and-shoot request with the selected coordinates. Use `M` to mirror, or hold `B` for three seconds to clear pairing.
 
 ## Features
 

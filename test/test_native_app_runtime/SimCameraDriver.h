@@ -21,6 +21,8 @@ public:
     bool handleProvisioningInputResult = false;
     bool previewActiveResult = false;
     bool previewRunningResult = false;
+    bool previewFocusPointSupported = false;
+    PreviewFocusPoint lastShotPoint;
     CameraStatus statusResult;
 
     bool lastPreviewLandscape = false;
@@ -61,6 +63,11 @@ public:
     }
     void resetPairing() override { record("cam.resetPairing"); }
     void shoot() override { record("cam.shoot"); }
+    bool supportsPreviewFocusPoint() const override { return previewFocusPointSupported; }
+    void shootAt(PreviewFocusPoint point) override {
+        lastShotPoint = point;
+        record("cam.shootAt");
+    }
     void shutdown() override { record("cam.shutdown"); }
 
     bool provisioningActive() const override { return provisioningActiveResult; }
@@ -89,6 +96,8 @@ public:
 
     ButtonEvents nextButtons;
     bool powerButtonHoldResult = false;
+    bool mirrored = false;
+    bool displayMirrored() const override { return mirrored; }
     ButtonEvents lastRefreshInput;
     std::string logText;
 

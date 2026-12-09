@@ -256,9 +256,9 @@ bool GrApi::postForm(const char* path, const char* body, uint32_t timeoutMs) {
   return sendForm("POST", path, body, timeoutMs);
 }
 
-bool GrApi::shoot(uint32_t timeoutMs) {
+bool GrApi::shoot(uint32_t timeoutMs, unsigned x, unsigned y) {
   char body[24];
-  if (!formatLiveviewShootAfOnBody(body, sizeof(body))) {
+  if (!formatLiveviewShootAfOnBody(body, sizeof(body), x, y)) {
     setError("Invalid shoot AF body");
     return false;
   }

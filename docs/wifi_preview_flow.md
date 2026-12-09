@@ -57,7 +57,7 @@ loop()
 
 ## Wi-Fi 连接策略
 
-Cardputer Adv 连接 GR IV 时使用全信道扫描。实机中 BLE 读出的信道提示为 1，热点实际在信道 11。连接后先打开 MJPEG，在首帧后读取相机属性，取景时沿用相机当前的对焦模式。Adv 的 64 KiB JPEG 输入缓冲给 Wi-Fi 接收和显示解码留出片内堆空间。在本次 GR IV 实测中，720×480 JPEG 最大约 40 KiB。
+Cardputer Adv 连接 GR IV 时使用全信道扫描。实机中 BLE 读出的信道提示为 1，热点实际在信道 11。连接后直接打开 MJPEG。取景期间使用 BLE 状态，避免并发的 `/v1/props` 请求导致相机关闭取景流。Adv 使用 48 KiB JPEG 输入缓冲和 4 KiB 流读取缓冲，720×480 的实测帧最大约 40 KiB。JPEGDEC 使用固定工作缓冲，输出分块写入取景画布。
 
 从 `src/gr_wifi.cpp` 和 `src/main.cpp` 确认：
 

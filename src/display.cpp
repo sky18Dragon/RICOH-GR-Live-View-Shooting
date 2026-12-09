@@ -246,7 +246,7 @@ void DisplayUi::render(const rvf::UiViewModel& view) {
     pushCanvas();
 }
 
-LovyanGFX* DisplayUi::beginLiveFrame() {
+M5Canvas* DisplayUi::beginLiveFrame() {
     if (!_canvasReady || _frameWriteActive || _orientation != rvf::UiOrientation::Landscape) return nullptr;
     _frameWriteActive = true;
     return &_canvas;
@@ -258,11 +258,64 @@ void DisplayUi::finishLiveFrame(bool push) {
     _frameWriteActive = false;
 }
 
-void DisplayUi::renderLiveFrameOverlay(const rvf::UiViewModel& view) {
+void DisplayUi::renderLiveFrameOverlay(const rvf::UiViewModel& view, rvf::PreviewRect preview) {
     if (!_canvasReady || !_frameWriteActive) return;
+#ifdef RVF_CARDPUTER_ADV
+    if (view.previewOverlayMode == rvf::PreviewOverlayMode::Clean) return;
+    for (int i = 1; i <= 2; ++i) {
+        _canvas.drawFastVLine(preview.x + preview.width * i / 3, preview.y,
+                              preview.height, rvf::UiTheme::kGray);
+        _canvas.drawFastHLine(preview.x, preview.y + preview.height * i / 3,
+                              preview.width, rvf::UiTheme::kGray);
+    }
+    if (view.previewOverlayMode == rvf::PreviewOverlayMode::Full) {
+        drawBatteryIndicator(view);
+        drawShutterHint(preview.x + 7, _height - 20);
+    }
+    if (view.previewFocusPointSupported) {
+        constexpr int half = 5;
+        const int x = preview.x + (preview.width - 1) * view.previewFocusX / 100;
+        const int y = preview.y + (preview.height - 1) * view.previewFocusY / 100;
+        _canvas.drawRect(x - half - 1, y - half - 1, 13, 13, rvf::UiTheme::kBlack);
+        _canvas.drawRect(x - half, y - half, 11, 11, rvf::UiTheme::kWhite);
+    }
+#else
+    (void)preview;
     drawBatteryIndicator(view);
+#endif
     drawShutterOverlay(view);
 }
+
+#ifdef RVF_CARDPUTER_ADV
+void DisplayUi::drawShutterHint(int x, int y) {
+    constexpr int width = 23;
+    constexpr int height = 14;
+    constexpr int insets[height] = {5, 3, 2, 1, 1, 0, 0, 0, 0, 1, 1, 2, 3, 5};
+    constexpr uint16_t halfCharcoal = (0x2945 & 0xf7de) >> 1;
+    // Blend neutral charcoal only inside the capsule on the RGB565 sprite.
+    if (auto* pixels = static_cast<uint16_t*>(_canvas.getBuffer())) {
+        for (int row = 0; row < height; ++row) {
+            uint16_t* line = pixels + (y + row) * _width + x;
+            for (int col = insets[row]; col < width - insets[row]; ++col) {
+                const uint16_t original = __builtin_bswap16(line[col]);
+                line[col] = __builtin_bswap16(((original & 0xf7de) >> 1) + halfCharcoal);
+            }
+        }
+    }
+    constexpr uint16_t color = rvf::UiTheme::kWhite;
+    _canvas.drawFastVLine(x + 16, y + 3, 6, color);
+    _canvas.drawFastHLine(x + 6, y + 8, 11, color);
+    _canvas.drawLine(x + 6, y + 8, x + 9, y + 5, color);
+    _canvas.drawLine(x + 6, y + 8, x + 9, y + 11, color);
+    _canvas.setTextSize(1);
+    _canvas.setTextColor(rvf::UiTheme::kBlack);
+    _canvas.setCursor(x + width + 6, y + 4);
+    _canvas.print("Shutter");
+    _canvas.setTextColor(color);
+    _canvas.setCursor(x + width + 5, y + 3);
+    _canvas.print("Shutter");
+}
+#endif
 
 void DisplayUi::drawBoot(const rvf::UiViewModel& view) {
     const int16_t radius = static_cast<int16_t>(4 + 2 * view.sceneProgress);
@@ -342,7 +395,7 @@ void DisplayUi::drawWifiProvisioning(const rvf::UiViewModel& view) {
     snprintf(passwordLine, sizeof(passwordLine), "Password %s", safeText(view.provisioningPassword));
     drawCenteredText(passwordLine, 82, rvf::UiTheme::kWhite);
     drawCenteredText(safeText(view.provisioningUrl, "http://192.168.4.1"), 96, rvf::UiTheme::kWhite);
-    drawCenteredText("Hold B to cancel setup", 116, rvf::UiTheme::kGray);
+    drawCenteredText("Esc / Del back", 116, rvf::UiTheme::kGray);
 #else
     drawCenteredText("GR II WIFI SETUP", 28, rvf::UiTheme::kWhite);
     if (view.wifiProvisioningPreparing) {
@@ -411,7 +464,7 @@ void DisplayUi::drawConnecting(const rvf::UiViewModel& view) {
     if (openingPreview) title = "Opening live view";
     drawCenteredText(title, 15, rvf::UiTheme::kWhite);
     if (joiningWifi) drawCenteredText(view.errorDetail, 93, rvf::UiTheme::kWhite);
-    drawCenteredText(joiningWifi || readingParams ? "V cancel preview" :
+    drawCenteredText(joiningWifi || readingParams || openingPreview ? "Esc / Del back" :
                      (pairing ? "Camera menu: Execute Pairing" : "Hold B to reset pairing"),
                      113, rvf::UiTheme::kGray);
 #endif
@@ -455,9 +508,9 @@ void DisplayUi::drawRemote(const rvf::UiViewModel& view) {
     drawCenteredText("Remote shutter", 14, rvf::UiTheme::kWhite);
     if (view.previewSetupError != nullptr && view.previewSetupError[0] != '\0') {
         drawCenteredText(view.previewSetupError, 100, rvf::UiTheme::kRed);
-        drawCenteredText("Space shoot    V retry view", 117, rvf::UiTheme::kWhite);
+        drawCenteredText("Enter shoot    V retry view", 117, rvf::UiTheme::kWhite);
     } else {
-        drawCenteredText("Space shoot   V view   M mirror", 112, rvf::UiTheme::kGray);
+        drawCenteredText("Enter shoot     V live view", 112, rvf::UiTheme::kGray);
     }
 #endif
 }
@@ -496,7 +549,7 @@ void DisplayUi::drawReset(const rvf::UiViewModel& view) {
 void DisplayUi::drawSleep(const rvf::UiViewModel& view) {
 #ifdef RVF_CARDPUTER_ADV
     drawCenteredText("Camera asleep", 15, rvf::UiTheme::kWhite);
-    drawCenteredText("Space reconnect", 112, rvf::UiTheme::kGray);
+    drawCenteredText("Enter reconnect", 112, rvf::UiTheme::kGray);
 #endif
     const int16_t drift = static_cast<int16_t>(12.0f * view.sleepProgress);
     _canvas.setTextSize(2);

@@ -27,11 +27,12 @@ constexpr uint16_t DISPLAY_HEIGHT = 135;
 
 #ifdef RVF_CARDPUTER_ADV
 // Leave internal RAM for concurrent Wi-Fi receive buffers and JPEG decoding.
-constexpr size_t FRAME_BUFFER_SIZE = 64 * 1024;
+constexpr size_t FRAME_BUFFER_SIZE = 48 * 1024;
+constexpr size_t STREAM_READ_BUFFER_SIZE = 4096;
 #else
 constexpr size_t FRAME_BUFFER_SIZE = 256 * 1024;
-#endif
 constexpr size_t STREAM_READ_BUFFER_SIZE = 8192;
+#endif
 
 constexpr uint32_t WIFI_CONNECT_TIMEOUT_MS = 15000;
 constexpr uint32_t WIFI_CHANNEL_HINT_CONNECT_TIMEOUT_MS = 6000;

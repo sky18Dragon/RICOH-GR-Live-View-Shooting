@@ -25,8 +25,7 @@ ButtonEvents Buttons::poll(bool textEntry) {
   M5Cardputer.update();
   const uint32_t now = millis();
   auto& keyboard = M5Cardputer.Keyboard;
-  const bool shutter = keyboard.keysState().space ||
-                       keyboard.isKeyPressed('a') || keyboard.isKeyPressed('A');
+  const bool shutter = keyboard.keysState().enter;
   const bool resetOrMirror = keyboard.isKeyPressed('b') || keyboard.isKeyPressed('B');
   ButtonEvents events = _input.update(!textEntry && shutter, !textEntry && resetOrMirror, false, now);
 
@@ -49,17 +48,24 @@ ButtonEvents Buttons::poll(bool textEntry) {
       events.menuCommand = rvf::UserCommand::Confirm;
     } else if (raw == KEY_BACKSPACE) {
       _typedKeys[typed++] = '\b';
+      if (!textEntry) events.menuCommand = rvf::UserCommand::Back;
     } else if (raw == KEY_TAB) {
       _typedKeys[typed++] = '\t';
-    } else if (raw == '`' && !keyboard.keysState().fn && keyboard.getKey(position) == '`') {
+    } else if (raw == '`' && (keyboard.keysState().fn || !textEntry)) {
       _typedKeys[typed++] = '\x1b';
+      events.menuCommand = rvf::UserCommand::Back;
     } else if (raw >= ' ' && raw <= '~') {
       _typedKeys[typed++] = static_cast<char>(keyboard.getKey(position));
-      switch (raw) {
-        case ';': case ',': events.menuCommand = rvf::UserCommand::Up; break;
-        case '.': case '/': events.menuCommand = rvf::UserCommand::Down; break;
-        case 'v': events.toggleLiveViewLock = true; break;
-        case 'm': events.toggleDisplayMirror = true; break;
+      if (!textEntry) {
+        switch (raw) {
+          case ';': events.menuCommand = rvf::UserCommand::Up; break;
+          case '.': events.menuCommand = rvf::UserCommand::Down; break;
+          case ',': events.menuCommand = rvf::UserCommand::Left; break;
+          case '/': events.menuCommand = rvf::UserCommand::Right; break;
+          case ' ': events.menuCommand = rvf::UserCommand::CyclePreviewOverlay; break;
+          case 'v': events.toggleLiveViewLock = true; break;
+          case 'm': events.toggleDisplayMirror = true; break;
+        }
       }
     }
   }

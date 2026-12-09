@@ -49,6 +49,7 @@ public:
   void refreshUi(const ButtonEvents& input) override;
   void superviseSystem() override;
   void toggleDisplayMirror() override;
+  bool displayMirrored() const override;
   void idle() override;
   void log(const char* text) override;
   void logLine(const char* text) override;
@@ -333,7 +334,11 @@ int32_t pollPasskeyButtonEntry(rvf::PasskeyPollAction action, bool& resetRequest
     return -1;
   }
 
+#ifdef RVF_CARDPUTER_ADV
+  const ButtonEvents events = buttons.poll(true);
+#else
   const ButtonEvents events = buttons.poll();
+#endif
   if (events.resetPairing) {
     resetRequested = true;
     passkeyUi.entry.reset();
@@ -351,7 +356,7 @@ int32_t pollPasskeyButtonEntry(rvf::PasskeyPollAction action, bool& resetRequest
   bool changed = false;
 #ifdef RVF_CARDPUTER_ADV
   for (const char* key = buttons.typedKeys(); *key != '\0'; ++key) {
-    if (*key == '\x1b') {
+    if (*key == '\x1b' || *key == '`') {
       passkeyUi.entry.reset();
       passkeyUi.active = false;
       return -2;
@@ -392,7 +397,9 @@ int32_t pollPasskeyButtonEntry(rvf::PasskeyPollAction action, bool& resetRequest
 bool pollButtonsDuringBlockingOperation() {
   const ButtonEvents events = buttons.poll();
 #ifdef RVF_CARDPUTER_ADV
-  if (events.toggleLiveViewLock && !events.resetPairing) {
+  if (events.menuCommand == rvf::UserCommand::Back) {
+    runtime.stopKeyboardPreview();
+  } else if (events.toggleLiveViewLock && !events.resetPairing) {
     runtime.toggleKeyboardPreview();
   }
 #endif
@@ -430,6 +437,13 @@ rvf::UiSnapshot makeUiSnapshot() {
   snapshot.wifiProvisioningActive = status.provisioningActive;
   snapshot.wifiProvisioningPreparing = status.provisioningPreparing;
   snapshot.hasFrame = fpsStats.decodedFrames > 0;
+#ifdef RVF_CARDPUTER_ADV
+  snapshot.previewOverlayMode = runtime.previewOverlayMode();
+  snapshot.previewFocusPointSupported = camera.supportsPreviewFocusPoint();
+  const auto point = runtime.previewFocusPoint();
+  snapshot.previewFocusX = point.x;
+  snapshot.previewFocusY = point.y;
+#endif
   snapshot.fps = fpsStats.current;
   snapshot.rssi = status.rssi;
   snapshot.decodedFrames = fpsStats.decodedFrames;
@@ -541,7 +555,7 @@ rvf::PreviewRenderResult renderLivePreviewFrame(const uint8_t* data, size_t len)
   }
 
   const uint32_t renderStartMs = millis();
-  LovyanGFX* canvas = ui.beginLiveFrame();
+  M5Canvas* canvas = ui.beginLiveFrame();
   if (canvas == nullptr) {
     return result;
   }
@@ -549,11 +563,16 @@ rvf::PreviewRenderResult renderLivePreviewFrame(const uint8_t* data, size_t len)
     ui.finishLiveFrame(false);
     return result;
   }
+  const auto& view = uiCoordinator.viewModel();
   if (!decoder.drawFrame(canvas, data, len, ui.mirrored())) {
     Serial.printf("JPEG decode failed len=%u err=%s\n", static_cast<unsigned>(len), decoder.lastError().c_str());
     ui.finishLiveFrame(false);
   } else {
-    ui.renderLiveFrameOverlay(uiCoordinator.viewModel());
+#ifdef RVF_CARDPUTER_ADV
+    ui.renderLiveFrameOverlay(view, decoder.previewRect());
+#else
+    ui.renderLiveFrameOverlay(view, {});
+#endif
     ui.finishLiveFrame(true);
   }
   result.attempted = true;
@@ -778,6 +797,7 @@ void AppPlatform::refreshUi() { updateUi(); }
 void AppPlatform::refreshUi(const ButtonEvents& input) { updateUi(input); }
 void AppPlatform::superviseSystem() { serviceSystemSupervisor(millis()); }
 void AppPlatform::toggleDisplayMirror() { ::toggleDisplayMirror(); }
+bool AppPlatform::displayMirrored() const { return ui.mirrored(); }
 void AppPlatform::idle() { delay(1); }
 void AppPlatform::log(const char* text) { Serial.print(text); }
 void AppPlatform::logLine(const char* text) { Serial.println(text); }
