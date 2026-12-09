@@ -33,11 +33,13 @@ GR III/IV 使用 BLE 完成机型识别、配对、WLAN 控制与快门，GR II 
 
 ## Cardputer Adv
 
-Cardputer Adv 版沿用下文的 GR II、GR III 系列和 GR IV 系列连接流程。上表的实机验证记录来自 StickS3。Adv 使用 96 KiB 片内 RAM 接收 JPEG 帧，并把解码结果分块写进显示缓冲。超过 96 KiB 的帧会跳过。
+Cardputer Adv 的菜单、配对、遥控和取景都使用横屏。配对完成后默认开启取景，可通过键盘切换模式。上表的实机验证记录来自 StickS3。Adv 使用 96 KiB 片内 RAM 接收 JPEG 帧，并把解码结果分块写进显示缓冲。超过 96 KiB 的帧会跳过。
 
 - 用 `pio run -e m5stack-cardputer-adv` 编译。将生成的 `.pio/build/m5stack-cardputer-adv/firmware.bin` 放到 FAT32 microSD 卡上，通过 M5Launcher 或 SmartBoot 安装。
 - 要通过 USB 直接烧录，关闭设备侧边电源开关，按住 G0 插入 USB-C 数据线，然后运行 `pio run -e m5stack-cardputer-adv -t upload`。直接烧录会写入 Adv 版应用和分区表。
-- 键盘上的 `A` 对应 Button A，`B` 对应 Button B。首次启动用 `B` 选相机代际，按 `A` 确认。正常使用时，`A` 拍摄，`B` 单击镜像、双击锁定实时取景、长按三秒清除配对。侧边开关控制电源。
+- 首次启动用 `,` / `/` 选相机代际，按 `Enter` 确认。GR III / IIIx 的六位配对码直接用数字键输入，`Del` 修改，`Enter` 提交，`Esc` 取消。
+- GR II 先在相机上开启 Wi‑Fi。Adv 显示配网页后按 `Enter`，输入相机显示的网络名称和密码。按 `Tab` 切换输入栏，在密码栏按 `Enter` 连接。也可用下文的手机配网方式。
+- `Space` 或 `A` 拍摄，`V` 切换取景与遥控，`M` 镜像。单击 `B` 也能镜像，双击 `B` 也能切换取景。长按 `B` 三秒清除配对，侧边开关控制电源。
 
 ## 主要功能
 

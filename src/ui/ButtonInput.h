@@ -23,6 +23,7 @@ struct ButtonEvents {
     bool toggleDisplayMirror = false;
     bool toggleLiveViewLock = false;
 
+    UserCommand menuCommand = UserCommand::None;
     bool powerOff = false;
     bool any = false;
 };

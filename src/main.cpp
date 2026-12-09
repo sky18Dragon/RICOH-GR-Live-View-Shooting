@@ -55,20 +55,23 @@ public:
 };
 
 AppPlatform appPlatform;
+#ifdef RVF_CARDPUTER_ADV
+rvf::AppRuntime runtime(camera, appPlatform, rvf::PreviewControl::Keyboard);
+#else
 rvf::AppRuntime runtime(camera, appPlatform);
+#endif
 rvf::SystemSupervisor systemSupervisor;
 rvf::UiCoordinator uiCoordinator;
-#ifdef RVF_CARDPUTER_ADV
-constexpr auto initialOrientation = rvf::UiOrientation::Landscape;
-#else
-constexpr auto initialOrientation = rvf::UiOrientation::Portrait;
+#ifndef RVF_CARDPUTER_ADV
+rvf::OrientationTracker orientationTracker(rvf::UiOrientation::Portrait);
 #endif
-rvf::OrientationTracker orientationTracker(initialOrientation);
 rvf::UiSoundPlayer uiSound;
 uint8_t* frameBuffer = nullptr;
 
+#ifndef RVF_CARDPUTER_ADV
 uint32_t lastOrientationSampleAt = 0;
 bool imuAvailable = false;
+#endif
 ButtonEvents currentUiInput;
 int16_t jpegViewportWidth = 0;
 int16_t jpegViewportHeight = 0;
@@ -110,6 +113,17 @@ struct PasskeyUiState {
   uint8_t shownSeconds = 0;
 };
 PasskeyUiState passkeyUi;
+
+#ifdef RVF_CARDPUTER_ADV
+struct WifiKeyboardEntry {
+  String ssid;
+  String password;
+  const char* error = nullptr;
+  bool active = false;
+  bool editingPassword = false;
+};
+WifiKeyboardEntry wifiKeyboard;
+#endif
 
 // StickS3 battery level and charging indicator sampling.
 struct DevicePowerState {
@@ -335,6 +349,23 @@ int32_t pollPasskeyButtonEntry(rvf::PasskeyPollAction action, bool& resetRequest
   }
 
   bool changed = false;
+#ifdef RVF_CARDPUTER_ADV
+  for (const char* key = buttons.typedKeys(); *key != '\0'; ++key) {
+    if (*key == '\x1b') {
+      passkeyUi.entry.reset();
+      passkeyUi.active = false;
+      return -2;
+    }
+    if (*key >= '0' && *key <= '9') {
+      changed = passkeyUi.entry.typeDigit(*key - '0') || changed;
+    } else if (*key == '\b') {
+      changed = passkeyUi.entry.eraseDigit() || changed;
+    } else if (*key == '\n' && passkeyUi.entry.submitTyped() == PasskeyEntryStatus::Complete) {
+      showPasskeyEntryUi();
+      return passkeyUi.entry.code();
+    }
+  }
+#else
   if (buttons.buttonA().wasClicked()) {
     passkeyUi.entry.shortPress();
     changed = true;
@@ -351,6 +382,7 @@ int32_t pollPasskeyButtonEntry(rvf::PasskeyPollAction action, bool& resetRequest
       return passkeyUi.entry.code();
     }
   }
+#endif
   if (changed || passkeyRemainingSeconds() != passkeyUi.shownSeconds) {
     showPasskeyEntryUi();
   }
@@ -359,6 +391,11 @@ int32_t pollPasskeyButtonEntry(rvf::PasskeyPollAction action, bool& resetRequest
 
 bool pollButtonsDuringBlockingOperation() {
   const ButtonEvents events = buttons.poll();
+#ifdef RVF_CARDPUTER_ADV
+  if (events.toggleLiveViewLock && !events.resetPairing) {
+    runtime.toggleKeyboardPreview();
+  }
+#endif
   updateUi(events);
   return events.resetPairing;
 }
@@ -408,8 +445,8 @@ rvf::UiSnapshot makeUiSnapshot() {
   return snapshot;
 }
 
-rvf::UiOrientation sampleUiOrientation(const rvf::UiSnapshot& snapshot, uint32_t nowMs) {
-  (void)snapshot;
+#ifndef RVF_CARDPUTER_ADV
+rvf::UiOrientation sampleUiOrientation(uint32_t nowMs) {
   if (!rvf::UiTheme::kOrientationEnabled || !imuAvailable) {
     // Without posture input, preserve the historical full connection flow.
     return rvf::UiOrientation::Landscape;
@@ -426,15 +463,29 @@ rvf::UiOrientation sampleUiOrientation(const rvf::UiSnapshot& snapshot, uint32_t
   }
   return orientationTracker.orientation();
 }
+#endif
 
 void updateUi(const ButtonEvents& input) {
   currentUiInput = input;
   const uint32_t nowMs = millis();
   const rvf::UiSnapshot snapshot = makeUiSnapshot();
-  const rvf::UiOrientation sensedOrientation = sampleUiOrientation(snapshot, nowMs);
+#ifdef RVF_CARDPUTER_ADV
+  const auto sensedOrientation = rvf::UiOrientation::Landscape;
+#else
+  const auto sensedOrientation = sampleUiOrientation(nowMs);
+#endif
   const rvf::UiOrientation orientation = runtime.applyPreviewOrientation(sensedOrientation);
   uiCoordinator.update(snapshot, input, orientation, nowMs);
+#ifdef RVF_CARDPUTER_ADV
+  if (!snapshot.wifiProvisioningActive && wifiKeyboard.active) {
+    wifiKeyboard = WifiKeyboardEntry{};
+  }
+  if (!wifiKeyboard.active) {
+    ui.render(uiCoordinator.viewModel());
+  }
+#else
   ui.render(uiCoordinator.viewModel());
+#endif
   uiSound.play(uiCoordinator.consumeSound(), nowMs);
   uiSound.update(nowMs);
   currentUiInput.buttonA = false;
@@ -445,6 +496,7 @@ void updateUi(const ButtonEvents& input) {
   currentUiInput.buttonBDoubleClicked = false;
   currentUiInput.toggleDisplayMirror = false;
   currentUiInput.toggleLiveViewLock = false;
+  currentUiInput.menuCommand = rvf::UserCommand::None;
   currentUiInput.powerOff = false;
 }
 
@@ -657,7 +709,60 @@ public:
 AppCameraHost cameraHost;
 
 uint32_t AppPlatform::nowMs() { return millis(); }
+#ifdef RVF_CARDPUTER_ADV
+ButtonEvents AppPlatform::pollButtons() {
+  const ButtonEvents events = buttons.poll(wifiKeyboard.active);
+  if (!camera.provisioningActive()) return events;
+
+  if (!wifiKeyboard.active) {
+    if (events.resetPairing || events.menuCommand != rvf::UserCommand::Confirm) return events;
+    wifiKeyboard.active = true;
+    ui.showWifiEntry(wifiKeyboard.ssid, 0, false, nullptr);
+    return {};
+  }
+
+  bool changed = false;
+  for (const char* key = buttons.typedKeys(); *key != '\0'; ++key) {
+    if (*key == '\x1b') {
+      wifiKeyboard = WifiKeyboardEntry{};
+      return {};
+    }
+    if (*key == '\n' && wifiKeyboard.editingPassword) {
+      wifiKeyboard.active = false;
+      wifiKeyboard.error = ricohDriver.submitProvisioningCredentials(
+          wifiKeyboard.ssid.c_str(), wifiKeyboard.password.c_str());
+      if (wifiKeyboard.error == nullptr) {
+        wifiKeyboard = WifiKeyboardEntry{};
+        return {};
+      }
+      wifiKeyboard.active = true;
+      changed = true;
+      break;
+    }
+
+    wifiKeyboard.error = nullptr;
+    if (*key == '\t' || *key == '\n') {
+      wifiKeyboard.editingPassword = !wifiKeyboard.editingPassword;
+    } else {
+      String& field = wifiKeyboard.editingPassword ? wifiKeyboard.password : wifiKeyboard.ssid;
+      const size_t maxLength = wifiKeyboard.editingPassword ? 63 : 32;
+      if (*key == '\b' && field.length() > 0) {
+        field.remove(field.length() - 1);
+      } else if (*key >= ' ' && *key <= '~' && field.length() < maxLength) {
+        field += *key;
+      }
+    }
+    changed = true;
+  }
+  if (changed) {
+    ui.showWifiEntry(wifiKeyboard.ssid, wifiKeyboard.password.length(), wifiKeyboard.editingPassword,
+                     wifiKeyboard.error);
+  }
+  return {};
+}
+#else
 ButtonEvents AppPlatform::pollButtons() { return buttons.poll(); }
+#endif
 bool AppPlatform::pollPowerButtonHold() {
 #ifdef RVF_CARDPUTER_ADV
   return false;
@@ -686,12 +791,14 @@ void setup() {
     Serial.println("UI: initial Canvas creation failed");
   }
   uiCoordinator.begin(millis());
-  orientationTracker.reset(initialOrientation, millis());
+#ifndef RVF_CARDPUTER_ADV
+  orientationTracker.reset(rvf::UiOrientation::Portrait, millis());
   imuAvailable = rvf::UiTheme::kOrientationEnabled && M5.Imu.isEnabled();
   orientationTracker.setAvailable(imuAvailable);
   Serial.printf("UI: IMU %s; fallback=%s\n",
                 imuAvailable ? "ready" : "unavailable",
                 imuAvailable ? "none" : "preview landscape / status portrait");
+#endif
   Serial.printf("UI: sound %s\n", uiSound.begin() ? "ready" : "disabled/unavailable");
   ui.showBoot(FIRMWARE_BOOT_MESSAGE);
   waitForSerialConsole();
@@ -741,6 +848,9 @@ void setup() {
     }
   }
 
+#ifdef RVF_CARDPUTER_ADV
+  runtime.applyPreviewOrientation(rvf::UiOrientation::Landscape);
+#endif
   runtime.startCamera();
 }
 

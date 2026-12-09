@@ -157,6 +157,7 @@ void PasskeyButtonEntry::reset() {
   _startedAtMs = 0;
   _timeoutMs = 0;
   _active = false;
+  _submitted = false;
 }
 
 void PasskeyButtonEntry::shortPress() {
@@ -172,7 +173,7 @@ PasskeyEntryStatus PasskeyButtonEntry::confirmDigit() {
   if (_index < 6) {
     ++_index;
   }
-  return _index >= 6 ? PasskeyEntryStatus::Complete : PasskeyEntryStatus::Editing;
+  return _index >= 6 ? submit() : PasskeyEntryStatus::Editing;
 }
 
 PasskeyEntryStatus PasskeyButtonEntry::submit() {
@@ -180,14 +181,32 @@ PasskeyEntryStatus PasskeyButtonEntry::submit() {
     return PasskeyEntryStatus::Idle;
   }
   _index = 6;
+  _submitted = true;
   return PasskeyEntryStatus::Complete;
+}
+
+bool PasskeyButtonEntry::typeDigit(uint8_t digit) {
+  if (!_active || _index >= 6 || digit > 9) return false;
+  _digits[_index++] = digit;
+  return true;
+}
+
+bool PasskeyButtonEntry::eraseDigit() {
+  if (!_active || _submitted || _index == 0) return false;
+  _digits[--_index] = 0;
+  return true;
+}
+
+PasskeyEntryStatus PasskeyButtonEntry::submitTyped() {
+  if (!_active) return PasskeyEntryStatus::Idle;
+  return _index == 6 ? submit() : PasskeyEntryStatus::Editing;
 }
 
 PasskeyEntryStatus PasskeyButtonEntry::status(uint32_t nowMs) const {
   if (!_active) {
     return PasskeyEntryStatus::Idle;
   }
-  if (_index >= 6) {
+  if (_submitted) {
     return PasskeyEntryStatus::Complete;
   }
   if (_timeoutMs > 0 && static_cast<uint32_t>(nowMs - _startedAtMs) >= _timeoutMs) {
@@ -197,7 +216,7 @@ PasskeyEntryStatus PasskeyButtonEntry::status(uint32_t nowMs) const {
 }
 
 uint32_t PasskeyButtonEntry::remainingMs(uint32_t nowMs) const {
-  if (!_active || _index >= 6 || _timeoutMs == 0) {
+  if (!_active || _submitted || _timeoutMs == 0) {
     return 0;
   }
   const uint32_t elapsed = static_cast<uint32_t>(nowMs - _startedAtMs);

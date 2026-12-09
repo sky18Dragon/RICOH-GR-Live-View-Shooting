@@ -1019,7 +1019,11 @@ bool waitForEncryptedConnection(NimBLEClient* client,
         effectiveTimeoutMs = std::max(timeoutMs,
                                       static_cast<uint32_t>(millis() - startMs) +
                                           RICOH_BLE_PASSKEY_ENTRY_WAIT_MS + 2000U);
+#ifdef RVF_CARDPUTER_ADV
+        Serial.println("BLE security: enter the camera-displayed passkey on the keyboard or serial");
+#else
         Serial.println("BLE security: enter the camera-displayed passkey on BtnA or serial");
+#endif
         if (g_passkeyPoller != nullptr) {
           (void)g_passkeyPoller(RicohPasskeyPollAction::Start);
         }
@@ -1045,7 +1049,11 @@ bool waitForEncryptedConnection(NimBLEClient* client,
         return false;
       }
     }
+#ifdef RVF_CARDPUTER_ADV
+    delay(g_passkeyEntryRequested.load() ? 10 : 50);
+#else
     delay(50);
+#endif
     yield();
   }
 

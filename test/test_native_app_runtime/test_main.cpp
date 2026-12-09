@@ -198,6 +198,42 @@ void testModelPickerConsumesInputAndConfirmsTheSelection() {
       join({f.calls.begin(), f.calls.begin() + 5}).c_str());
 }
 
+void testKeyboardPreviewTogglesIndependentlyOfPosture() {
+  std::vector<std::string> calls;
+  SimCameraDriver camera{calls};
+  FakeAppPlatform platform{calls};
+  AppRuntime runtime{camera, platform, rvf::PreviewControl::Keyboard};
+
+  runtime.applyPreviewOrientation(UiOrientation::Portrait);
+  TEST_ASSERT_TRUE(camera.lastPreviewLandscape);
+
+  platform.nextButtons.toggleLiveViewLock = true;
+  runtime.tick();
+  runtime.applyPreviewOrientation(UiOrientation::Landscape);
+  TEST_ASSERT_FALSE(camera.lastPreviewLandscape);
+  TEST_ASSERT_FALSE(runtime.liveViewLocked());
+
+  // Ignore the shortcut both in the picker and in Wi-Fi setup.
+  runtime.requestModelSelection(rvf::cameraModelAt(0).id);
+  runtime.toggleKeyboardPreview();
+  runtime.applyPreviewOrientation(UiOrientation::Landscape);
+  TEST_ASSERT_FALSE(camera.lastPreviewLandscape);
+  platform.nextButtons = {};
+  platform.nextButtons.menuCommand = rvf::UserCommand::Confirm;
+  runtime.tick();
+  camera.provisioningActiveResult = true;
+  runtime.toggleKeyboardPreview();
+  runtime.applyPreviewOrientation(UiOrientation::Landscape);
+  TEST_ASSERT_FALSE(camera.lastPreviewLandscape);
+
+  camera.provisioningActiveResult = false;
+  platform.nextButtons = {};
+  platform.nextButtons.toggleLiveViewLock = true;
+  runtime.tick();
+  runtime.applyPreviewOrientation(UiOrientation::Portrait);
+  TEST_ASSERT_TRUE(camera.lastPreviewLandscape);
+}
+
 void testStartupShowsThePickerWhenNoCameraIsConfigured() {
   Fixture f;
   f.runtime.startCamera();
@@ -254,6 +290,7 @@ int main() {
   RUN_TEST(testLiveViewLockOnlyEngagesDuringPreview);
   RUN_TEST(testMirrorToggleIsAPlatformAction);
   RUN_TEST(testPreviewIntentFollowsOrientationLockAndGuide);
+  RUN_TEST(testKeyboardPreviewTogglesIndependentlyOfPosture);
   RUN_TEST(testModelPickerConsumesInputAndConfirmsTheSelection);
   RUN_TEST(testStartupShowsThePickerWhenNoCameraIsConfigured);
   RUN_TEST(testProvisioningPassOwnsTheLoop);

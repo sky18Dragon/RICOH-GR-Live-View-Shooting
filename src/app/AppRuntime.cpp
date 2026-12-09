@@ -42,8 +42,9 @@ void AppRuntime::tick() {
 }
 
 UiOrientation AppRuntime::applyPreviewOrientation(UiOrientation sensed) {
-    const UiOrientation orientation =
-        UiCoordinator::resolvePreviewOrientation(sensed, _liveViewLocked);
+    const UiOrientation orientation = _previewControl == PreviewControl::Keyboard
+        ? (_keyboardPreviewEnabled ? UiOrientation::Landscape : UiOrientation::Portrait)
+        : UiCoordinator::resolvePreviewOrientation(sensed, _liveViewLocked);
     _camera.setUiPreviewIntent(orientation == UiOrientation::Landscape,
                                _pairingGuide.active());
     return orientation;
@@ -116,6 +117,10 @@ void AppRuntime::serviceProvisioning() {
 }
 
 void AppRuntime::toggleLiveViewLock() {
+    if (_previewControl == PreviewControl::Keyboard) {
+        toggleKeyboardPreview();
+        return;
+    }
     // The UI may already have rendered the portrait remote scene one loop before
     // serviceCameraFlowIfNeeded() acts on the orientation change. Keep that
     // one-loop handoff available for a Button B double-click while the underlying
@@ -128,6 +133,15 @@ void AppRuntime::toggleLiveViewLock() {
     char line[40];
     std::snprintf(line, sizeof(line), "LiveView lock: enabled=%d\n", _liveViewLocked ? 1 : 0);
     _platform.log(line);
+}
+
+void AppRuntime::toggleKeyboardPreview() {
+    if (_previewControl != PreviewControl::Keyboard || _pairingGuide.active() ||
+        _camera.provisioningActive()) {
+        return;
+    }
+    _keyboardPreviewEnabled = !_keyboardPreviewEnabled;
+    _platform.logLine(_keyboardPreviewEnabled ? "Keyboard: LiveView on" : "Keyboard: LiveView off");
 }
 
 }  // namespace rvf

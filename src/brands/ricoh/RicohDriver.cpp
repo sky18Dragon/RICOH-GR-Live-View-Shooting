@@ -15,6 +15,9 @@
 #include "../../core/Logger.h"
 #include "../../gr_api.h"
 #include "RicohGr2Support.h"
+#if defined(RVF_CARDPUTER_ADV) && RVF_RICOH_GR2
+#include "gr2/Gr2ProvisioningLogic.h"
+#endif
 #include "../../gr_wifi.h"
 #include "../../liveview_focus_policy.h"
 #include "../../liveview_reso_policy.h"
@@ -2461,6 +2464,41 @@ bool beginSelectedCameraPairing(RicohProtocolGeneration generation) {
   return online;
 }
 
+bool applyGr2ProvisioningCredentials(const Gr2ProvisionedWifi& provisioned) {
+  CameraProfile updated = cameraProfile;
+  updated.wifi.ssid = provisioned.ssid;
+  updated.wifi.passphrase = provisioned.passphrase;
+  updated.wifi.bssid = "";
+  updated.wifi.channel = 0;
+  updated.wifi.frequencyMhz = 0;
+  updated.wifi.cameraIp = GR_HOST;
+  updated.wifi.cached = true;
+  updated.wifi.credentialsValid = true;
+  updated.wifi.source = WifiCredentialSource::ManualConfiguration;
+  if (!profileStore.save(updated)) {
+    Serial.println("GR II setup: failed to save provisioned credentials to NVS");
+    showStatusIfChanged("GR II save failed", "Could not save NVS",
+                        "Submit again", "", true);
+    return false;
+  }
+
+  cameraProfile = updated;
+  Serial.printf("GR II setup: saved profile for ssid='%s'\n",
+                updated.wifi.ssid.c_str());
+  gr2Provisioning.stop();
+  grWifi.begin();
+  wifiPreview.setEndpoint(cameraProfile.wifi.cameraIp.c_str(), GR_PORT);
+  flowController.setPreviewRequested(true);
+  setCameraFlowState(CameraFlowState::BleScan, "GR II Wi-Fi setup complete");
+  showStatusIfChanged("Connecting GR II", cameraProfile.wifi.ssid,
+                      "Camera WiFi", "No Bluetooth", true);
+  const bool online = flowController.runCameraFlowOnce(makeAppFlowActions(), millis());
+  lastFrameAt = millis();
+  lastLiveViewActivityAt = lastFrameAt;
+  lastCameraRecoveryAt = online ? millis() : 0;
+  return true;
+}
+
 // Returns true when the input was consumed; the caller then refreshes the
 // UI with no button events and ends the tick.
 bool handleGr2ProvisioningInput(bool resetRequested) {
@@ -2480,35 +2518,7 @@ bool handleGr2ProvisioningInput(bool resetRequested) {
 
   Gr2ProvisionedWifi provisioned;
   if (gr2Provisioning.takeCredentials(provisioned)) {
-    cameraProfile.wifi.ssid = provisioned.ssid;
-    cameraProfile.wifi.passphrase = provisioned.passphrase;
-    cameraProfile.wifi.bssid = "";
-    cameraProfile.wifi.channel = 0;
-    cameraProfile.wifi.frequencyMhz = 0;
-    cameraProfile.wifi.cameraIp = GR_HOST;
-    cameraProfile.wifi.cached = true;
-    cameraProfile.wifi.credentialsValid = true;
-    cameraProfile.wifi.source = WifiCredentialSource::ManualConfiguration;
-    if (!profileStore.save(cameraProfile)) {
-      Serial.println("GR II setup: failed to save provisioned credentials to NVS");
-      showStatusIfChanged("GR II save failed", "Could not save NVS",
-                          "Submit again", "", true);
-      return true;
-    }
-
-    Serial.printf("GR II setup: saved profile for ssid='%s'\n",
-                  cameraProfile.wifi.ssid.c_str());
-    gr2Provisioning.stop();
-    grWifi.begin();
-    wifiPreview.setEndpoint(cameraProfile.wifi.cameraIp.c_str(), GR_PORT);
-    flowController.setPreviewRequested(true);
-    setCameraFlowState(CameraFlowState::BleScan, "GR II web setup complete");
-    showStatusIfChanged("Connecting GR II", cameraProfile.wifi.ssid,
-                        "Camera WiFi", "No Bluetooth", true);
-    const bool online = flowController.runCameraFlowOnce(makeAppFlowActions(), millis());
-    lastFrameAt = millis();
-    lastLiveViewActivityAt = lastFrameAt;
-    lastCameraRecoveryAt = online ? millis() : 0;
+    applyGr2ProvisioningCredentials(provisioned);
     return true;
   }
 
@@ -2832,6 +2842,24 @@ void RicohDriver::stopProvisioning() {
 bool RicohDriver::handleProvisioningInput(bool resetRequested) {
   return handleGr2ProvisioningInput(resetRequested);
 }
+
+#ifdef RVF_CARDPUTER_ADV
+const char* RicohDriver::submitProvisioningCredentials(const char* ssid, const char* password) {
+#if RVF_RICOH_GR2
+  if (!gr2Provisioning.active()) return "Wi-Fi setup has ended";
+  const Gr2ProvisioningValidation validated = validateGr2ProvisioningForm(
+      Gr2ProvisioningForm{"", ssid, password, gr2Provisioning.accessPointSsid().c_str()});
+  if (!validated.valid) return "Check the SSID and password";
+
+  const Gr2ProvisionedWifi provisioned{validated.ssid.c_str(), validated.passphrase.c_str()};
+  return applyGr2ProvisioningCredentials(provisioned) ? nullptr : "Could not save Wi-Fi details";
+#else
+  (void)ssid;
+  (void)password;
+  return "GR II setup is unavailable";
+#endif
+}
+#endif
 
 bool RicohDriver::previewRunning() const {
   return wifiPreview.isPreviewRunning();

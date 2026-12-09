@@ -64,6 +64,9 @@ public:
   void shortPress();
   PasskeyEntryStatus confirmDigit();
   PasskeyEntryStatus submit();
+  bool typeDigit(uint8_t digit);
+  bool eraseDigit();
+  PasskeyEntryStatus submitTyped();
   PasskeyEntryStatus status(uint32_t nowMs) const;
   // Time left in the entry window; 0 when inactive, complete or expired.
   uint32_t remainingMs(uint32_t nowMs) const;
@@ -77,4 +80,5 @@ private:
   uint32_t _startedAtMs = 0;
   uint32_t _timeoutMs = 0;
   bool _active = false;
+  bool _submitted = false;
 };

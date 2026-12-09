@@ -8,7 +8,7 @@
 namespace rvf {
 
 // Device services the app needs: input, screen, power and logging. main.cpp
-// implements it on the StickS3; native tests use a recording fake.
+// implements it on the device; native tests use a recording fake.
 class IAppPlatform {
 public:
     virtual ~IAppPlatform() = default;
@@ -32,19 +32,25 @@ public:
 
 // Brand-neutral app logic: one loop pass, button routing, the model picker,
 // the LiveView lock and the preview intent. Owns no hardware.
+enum class PreviewControl : uint8_t {
+    Orientation,
+    Keyboard,
+};
+
 class AppRuntime {
 public:
-    AppRuntime(ICameraDriver& camera, IAppPlatform& platform)
-        : _camera(camera), _platform(platform) {}
+    AppRuntime(ICameraDriver& camera, IAppPlatform& platform,
+               PreviewControl previewControl = PreviewControl::Orientation)
+        : _camera(camera), _platform(platform), _previewControl(previewControl) {}
 
     // After ICameraDriver::begin() and attachPreviewBuffer().
     void startCamera();
     // One Arduino loop() pass.
     void tick();
 
-    // Resolves the orientation the UI renders in and tells the driver whether
-    // a preview is wanted. Called on every UI refresh.
+    // Resolves the preview intent and the corresponding UI mode on each refresh.
     UiOrientation applyPreviewOrientation(UiOrientation sensed);
+    void toggleKeyboardPreview();
 
     void requestModelSelection(CameraModelId defaultModel);
     void releaseLiveViewLock() { _liveViewLocked = false; }
@@ -58,8 +64,10 @@ private:
 
     ICameraDriver& _camera;
     IAppPlatform& _platform;
+    PreviewControl _previewControl;
     PairingGuide _pairingGuide;
     bool _liveViewLocked = false;
+    bool _keyboardPreviewEnabled = true;
 };
 
 }  // namespace rvf

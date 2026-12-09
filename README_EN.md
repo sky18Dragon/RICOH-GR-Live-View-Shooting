@@ -33,11 +33,13 @@ See the [project architecture](docs/project_overview.md), [BLE protocol notes](d
 
 ## Cardputer Adv
 
-The Cardputer Adv build uses the GR II, GR III family, and GR IV family connection flows below. The hardware verification in the table above applies to the StickS3. The Adv build receives JPEG frames in a 96 KiB internal-RAM buffer and decodes in blocks into the display buffer. It skips frames larger than 96 KiB.
+The Cardputer Adv uses a landscape screen for selection, pairing, remote control, and live view. Live view starts enabled after pairing and can be toggled with the keyboard. The hardware verification in the table above applies to the StickS3. The Adv build receives JPEG frames in a 96 KiB internal-RAM buffer and decodes in blocks into the display buffer. It skips frames larger than 96 KiB.
 
 - Build with `pio run -e m5stack-cardputer-adv`. Copy `.pio/build/m5stack-cardputer-adv/firmware.bin` onto a FAT32 microSD card to install it with M5Launcher or SmartBoot.
 - To flash over USB, switch the device off, hold G0 while plugging in a USB-C data cable, and run `pio run -e m5stack-cardputer-adv -t upload`. This writes the Adv application and partition table.
-- Keyboard keys `A` and `B` replace Button A and Button B. On first boot, press `B` to choose the camera generation and `A` to confirm. During use, press `A` to shoot. Tap `B` to mirror, double-tap to lock live view, or hold for three seconds to clear pairing. Use the side switch for power.
+- On first boot, use `,` and `/` to select your camera generation and `Enter` to confirm. For GR III / IIIx, enter the six-digit pairing code with the number keys. Use `Del` to correct it, `Enter` to submit and `Esc` to cancel.
+- For GR II, enable Wi-Fi on the camera. Press `Enter` on the Adv setup screen and type the camera's network name and password. Use `Tab` to switch fields and `Enter` in the password field to connect. The phone setup flow below also works.
+- Press `Space` or `A` to shoot, `V` to switch between live view and remote shooting, or `M` to mirror. Tap `B` to mirror, double-tap to switch modes, or hold it for three seconds to clear pairing. Use the side switch for power.
 
 ## Features
 

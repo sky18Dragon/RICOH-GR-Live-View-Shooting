@@ -25,6 +25,10 @@ public:
     void showError(const String& message, const String& detail = String());
     // remainingSec > 0 draws the entry-window countdown.
     void showPasskeyEntry(const uint8_t digits[6], uint8_t activeIndex, uint8_t remainingSec = 0);
+#ifdef RVF_CARDPUTER_ADV
+    void showWifiEntry(const String& ssid, size_t passwordLength, bool editingPassword,
+                       const char* error);
+#endif
     int16_t width() const { return _width; }
     int16_t height() const { return _height; }
     void setMirrored(bool mirrored);

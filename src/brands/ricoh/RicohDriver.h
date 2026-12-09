@@ -30,6 +30,10 @@ public:
     void serviceProvisioningPortal() override;
     void stopProvisioning() override;
     bool handleProvisioningInput(bool resetRequested) override;
+#ifdef RVF_CARDPUTER_ADV
+    // Returns a displayable error or nullptr after accepting the credentials.
+    const char* submitProvisioningCredentials(const char* ssid, const char* password);
+#endif
 
     bool previewRunning() const override;
     bool previewActive() const override;

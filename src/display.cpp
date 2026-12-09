@@ -35,6 +35,7 @@ bool DisplayUi::begin() {
     cfg.internal_rtc = false;
     cfg.internal_spk = rvf::UiTheme::kSoundEnabled;
 #ifdef RVF_CARDPUTER_ADV
+    cfg.internal_imu = false;
     M5Cardputer.begin(cfg, true);
 #else
     M5.begin(cfg);
@@ -51,7 +52,11 @@ bool DisplayUi::begin() {
                   static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM)));
     _backlight.begin(rvf::UiTheme::kActiveBrightness);
     M5.Display.setBrightness(rvf::UiTheme::kActiveBrightness);
+#ifdef RVF_CARDPUTER_ADV
+    if (!setOrientation(rvf::UiOrientation::Portrait)) return false;
+#else
     if (!createCanvasFor(rvf::UiOrientation::Portrait)) return false;
+#endif
     clear(rvf::UiTheme::kBlack);
     pushCanvas();
     return true;
@@ -92,6 +97,16 @@ bool DisplayUi::createCanvasFor(rvf::UiOrientation orientation) {
 }
 
 bool DisplayUi::setOrientation(rvf::UiOrientation orientation) {
+#ifdef RVF_CARDPUTER_ADV
+    // Portrait still denotes the remote UI mode. Both modes share one
+    // landscape sprite on Cardputer Adv.
+    if (_frameWriteActive || (!_canvasReady && !createCanvasFor(rvf::UiOrientation::Landscape))) {
+        return false;
+    }
+    if (orientation != _orientation) _sceneDrawn = false;
+    _orientation = orientation;
+    return true;
+#else
     if (_canvasReady && orientation == _orientation) return true;
     if (_frameWriteActive) return false;
 
@@ -141,6 +156,7 @@ bool DisplayUi::setOrientation(rvf::UiOrientation orientation) {
                   static_cast<unsigned long>(ESP.getFreeHeap()),
                   static_cast<unsigned long>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
     return true;
+#endif
 }
 
 void DisplayUi::pushCanvas() {
@@ -251,9 +267,34 @@ void DisplayUi::renderLiveFrameOverlay(const rvf::UiViewModel& view) {
 void DisplayUi::drawBoot(const rvf::UiViewModel& view) {
     const int16_t radius = static_cast<int16_t>(4 + 2 * view.sceneProgress);
     _canvas.fillCircle(_width / 2, _height / 2, radius, rvf::UiTheme::kWhite);
+#ifdef RVF_CARDPUTER_ADV
+    drawCenteredText("RICOH GR", 23, rvf::UiTheme::kWhite);
+    drawCenteredText("Starting", 101, rvf::UiTheme::kGray);
+#endif
 }
 
 void DisplayUi::drawPairingGuide(const rvf::UiViewModel& view) {
+#ifdef RVF_CARDPUTER_ADV
+    drawCenteredText("Select camera", 15, rvf::UiTheme::kWhite);
+    const int16_t cardWidth = 68;
+    const int16_t pitch = cardWidth + 6;
+    const auto count = static_cast<int16_t>(rvf::cameraModelCount());
+    const int16_t startX = (_width - pitch * count + 6) / 2;
+    for (int16_t i = 0; i < count; ++i) {
+        const int16_t x = startX + i * pitch;
+        const bool selected = i == view.pairingGuideSelectedIndex;
+        const uint16_t color = selected ? rvf::UiTheme::kGreen : rvf::UiTheme::kDarkGray;
+        const char* label = rvf::cameraModelAt(i).label;
+        _canvas.drawRoundRect(x, 37, cardWidth, 36, 5, color);
+        _canvas.setTextSize(1);
+        _canvas.setTextColor(selected ? rvf::UiTheme::kGreen : rvf::UiTheme::kWhite);
+        _canvas.setCursor(x + (cardWidth - _canvas.textWidth(label)) / 2, 51);
+        _canvas.print(label);
+    }
+    drawCenteredText(rvf::cameraModelAt(view.pairingGuideSelectedIndex).setupHint,
+                     88, rvf::UiTheme::kGray);
+    drawCenteredText(", / Select     Enter confirm", 113, rvf::UiTheme::kWhite);
+#else
     drawCenteredText("PAIR CAMERA", 24, rvf::UiTheme::kWhite);
     drawCenteredText("B: SELECT", 48, rvf::UiTheme::kGray);
 
@@ -284,9 +325,25 @@ void DisplayUi::drawPairingGuide(const rvf::UiViewModel& view) {
     drawCenteredText(rvf::cameraModelAt(view.pairingGuideSelectedIndex).setupHint,
                      207,
                      rvf::UiTheme::kGray);
+#endif
 }
 
 void DisplayUi::drawWifiProvisioning(const rvf::UiViewModel& view) {
+#ifdef RVF_CARDPUTER_ADV
+    drawCenteredText("GR II Wi-Fi setup", 13, rvf::UiTheme::kWhite);
+    if (view.wifiProvisioningPreparing) {
+        drawCenteredText("Scanning for camera Wi-Fi", 61, rvf::UiTheme::kGreen);
+        return;
+    }
+    drawCenteredText("Enter to type camera Wi-Fi details", 34, rvf::UiTheme::kGreen);
+    drawCenteredText("Or join this hotspot from a phone", 54, rvf::UiTheme::kGray);
+    drawCenteredText(safeText(view.provisioningSsid, "GR-II-Setup"), 68, rvf::UiTheme::kWhite);
+    char passwordLine[40] = {};
+    snprintf(passwordLine, sizeof(passwordLine), "Password %s", safeText(view.provisioningPassword));
+    drawCenteredText(passwordLine, 82, rvf::UiTheme::kWhite);
+    drawCenteredText(safeText(view.provisioningUrl, "http://192.168.4.1"), 96, rvf::UiTheme::kWhite);
+    drawCenteredText("Hold B to cancel setup", 116, rvf::UiTheme::kGray);
+#else
     drawCenteredText("GR II WIFI SETUP", 28, rvf::UiTheme::kWhite);
     if (view.wifiProvisioningPreparing) {
         drawCenteredText("SCANNING CAMERA WIFI", 88, rvf::UiTheme::kGreen);
@@ -304,9 +361,50 @@ void DisplayUi::drawWifiProvisioning(const rvf::UiViewModel& view) {
     drawCenteredText(safeText(view.provisioningUrl, "http://192.168.4.1"), 174,
                      rvf::UiTheme::kGreen);
     drawCenteredText("HOLD B: CANCEL", 211, rvf::UiTheme::kDarkGray);
+#endif
 }
 
+#ifdef RVF_CARDPUTER_ADV
+void DisplayUi::showWifiEntry(const String& ssid, size_t passwordLength, bool editingPassword,
+                              const char* error) {
+    if (!setOrientation(rvf::UiOrientation::Portrait)) return;
+    clear(rvf::UiTheme::kBlack);
+    drawCenteredText("GR II camera Wi-Fi", 10, rvf::UiTheme::kWhite);
+
+    char passwordLabel[26] = {};
+    const size_t maskLength = std::min<size_t>(passwordLength, 22);
+    std::fill_n(passwordLabel, maskLength, '*');
+    if (passwordLength > maskLength) memcpy(passwordLabel + maskLength, "...", 3);
+    const auto field = [&](const char* label, const char* text, int16_t y, bool selected) {
+        const uint16_t color = selected ? rvf::UiTheme::kGreen : rvf::UiTheme::kGray;
+        _canvas.drawRoundRect(69, y, 160, 23, 4, color);
+        _canvas.setTextSize(1);
+        _canvas.setTextColor(color, rvf::UiTheme::kBlack);
+        _canvas.setCursor(11, y + 8);
+        _canvas.print(label);
+        _canvas.setTextColor(rvf::UiTheme::kWhite, rvf::UiTheme::kBlack);
+        _canvas.setCursor(74, y + 8);
+        const size_t length = strlen(text);
+        _canvas.print(text + (length > 25 ? length - 25 : 0));
+    };
+    field("SSID", ssid.c_str(), 33, !editingPassword);
+    field("Password", passwordLabel, 63, editingPassword);
+    if (error != nullptr) drawCenteredText(error, 94, rvf::UiTheme::kRed);
+    drawCenteredText(editingPassword ? "Tab field   Enter join   Esc back"
+                                     : "Tab field   Enter next   Esc back",
+                     115, rvf::UiTheme::kGray);
+    _sceneDrawn = false;
+    pushCanvas();
+}
+#endif
+
 void DisplayUi::drawConnecting(const rvf::UiViewModel& view) {
+#ifdef RVF_CARDPUTER_ADV
+    const bool pairing = view.scene == rvf::UiScene::Pairing;
+    drawCenteredText(pairing ? "Pairing camera" : "Connecting camera", 15, rvf::UiTheme::kWhite);
+    drawCenteredText(pairing ? "Enable pairing on the camera" : "Hold B to reset pairing",
+                     113, rvf::UiTheme::kGray);
+#endif
     const float progress = rvf::uiSmoothStep(view.sceneProgress);
     const int16_t centerX = _width / 2;
     const int16_t centerY = _height / 2;
@@ -343,9 +441,16 @@ void DisplayUi::drawRemote(const rvf::UiViewModel& view) {
                        rvf::UiTheme::kRemoteCoreDiameter / 2,
                        rvf::UiTheme::kWhite);
     drawBatteryIndicator(view);
+#ifdef RVF_CARDPUTER_ADV
+    drawCenteredText("Remote shutter", 14, rvf::UiTheme::kWhite);
+    drawCenteredText("Space shoot   V view   M mirror", 112, rvf::UiTheme::kGray);
+#endif
 }
 
 void DisplayUi::drawReset(const rvf::UiViewModel& view) {
+#ifdef RVF_CARDPUTER_ADV
+    drawCenteredText("Reset pairing", 15, rvf::UiTheme::kWhite);
+#endif
     const int16_t centerX = _width / 2;
     const int16_t centerY = _height / 2;
     if (view.resetSplitActive) {
@@ -374,6 +479,10 @@ void DisplayUi::drawReset(const rvf::UiViewModel& view) {
 }
 
 void DisplayUi::drawSleep(const rvf::UiViewModel& view) {
+#ifdef RVF_CARDPUTER_ADV
+    drawCenteredText("Camera asleep", 15, rvf::UiTheme::kWhite);
+    drawCenteredText("Space reconnect", 112, rvf::UiTheme::kGray);
+#endif
     const int16_t drift = static_cast<int16_t>(12.0f * view.sleepProgress);
     _canvas.setTextSize(2);
     _canvas.setTextColor(rvf::UiTheme::kSleepGray, rvf::UiTheme::kBlack);
@@ -385,6 +494,10 @@ void DisplayUi::drawSleep(const rvf::UiViewModel& view) {
 }
 
 void DisplayUi::drawDisconnected(const rvf::UiViewModel& view) {
+#ifdef RVF_CARDPUTER_ADV
+    drawCenteredText("Camera disconnected", 15, rvf::UiTheme::kWhite);
+    drawCenteredText("Hold B to reset pairing", 112, rvf::UiTheme::kGray);
+#endif
     const int16_t centerX = _width / 2;
     const int16_t centerY = _height / 2;
     const int16_t offset = static_cast<int16_t>(rvf::UiTheme::kResetSplitDistance * view.sceneProgress);
@@ -494,6 +607,12 @@ void DisplayUi::showPasskeyEntry(const uint8_t digits[6], uint8_t activeIndex, u
     if (!setOrientation(rvf::UiOrientation::Portrait) || !_canvasReady) return;
     clear(rvf::UiTheme::kBlack);
 
+#ifdef RVF_CARDPUTER_ADV
+    drawCenteredText("Enter the six-digit camera code", 16, rvf::UiTheme::kWhite);
+    const int16_t cellW = 28;
+    const int16_t cellH = 32;
+    const int16_t gap = 5;
+#else
     drawCenteredText("PAIRING PASSKEY", 26, rvf::UiTheme::kGreen);
     drawCenteredText("Match camera code", 44, rvf::UiTheme::kGray);
 
@@ -501,9 +620,14 @@ void DisplayUi::showPasskeyEntry(const uint8_t digits[6], uint8_t activeIndex, u
     const int16_t cellW = 16;
     const int16_t cellH = 30;
     const int16_t gap = 3;
+#endif
     const int16_t totalW = 6 * cellW + 5 * gap;
     const int16_t startX = (_width - totalW) / 2;
+#ifdef RVF_CARDPUTER_ADV
+    const int16_t y = 39;
+#else
     const int16_t y = _height / 2 - cellH / 2;
+#endif
 
     _canvas.setTextSize(2);
     for (uint8_t i = 0; i < 6; ++i) {
@@ -515,12 +639,21 @@ void DisplayUi::showPasskeyEntry(const uint8_t digits[6], uint8_t activeIndex, u
                               (confirmed ? rvf::UiTheme::kWhite : rvf::UiTheme::kGray);
         _canvas.drawRoundRect(x, y, cellW, cellH, 4, frame);
         _canvas.setTextColor(text, rvf::UiTheme::kBlack);
+#ifdef RVF_CARDPUTER_ADV
+        _canvas.setCursor(x + (cellW - 12) / 2, y + 8);
+        _canvas.print(confirmed ? static_cast<char>('0' + digits[i]) : '-');
+#else
         _canvas.setCursor(x + 2, y + 7);
         _canvas.print(static_cast<char>('0' + (digits[i] % 10)));
+#endif
     }
 
     _canvas.setTextSize(1);
+#ifdef RVF_CARDPUTER_ADV
+    if (remainingSec > 0) {
+#else
     if (activeIndex < 6 && remainingSec > 0) {
+#endif
         // The camera abandons the pairing at its own deadline; show what is
         // left so a slow entry is restarted rather than typed into the void.
         char countdown[16] = {0};
@@ -528,11 +661,19 @@ void DisplayUi::showPasskeyEntry(const uint8_t digits[6], uint8_t activeIndex, u
         drawCenteredText(countdown, y + cellH + 14,
                          remainingSec <= 10 ? rvf::UiTheme::kRed : rvf::UiTheme::kGray);
     }
+#ifdef RVF_CARDPUTER_ADV
+    if (activeIndex >= 6 && remainingSec == 0) {
+        drawCenteredText("Pairing...", 109, rvf::UiTheme::kGreen);
+    } else {
+        drawCenteredText("Del edit  Enter pair  Esc cancel", 110, rvf::UiTheme::kWhite);
+    }
+#else
     if (activeIndex >= 6) {
         drawCenteredText("Submitting...", _height - 28, rvf::UiTheme::kGreen);
     } else {
         drawCenteredText("A:+1  B:next", _height - 38, rvf::UiTheme::kWhite);
         drawCenteredText("Hold A:submit", _height - 24, rvf::UiTheme::kWhite);
     }
+#endif
     pushCanvas();
 }
