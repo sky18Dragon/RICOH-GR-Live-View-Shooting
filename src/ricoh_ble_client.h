@@ -107,7 +107,8 @@ public:
   bool shotNotifyActive() const;
   // Last BatteryLevel byte, or -1 while no battery notify is subscribed.
   int batteryLevel() const;
-  bool waitForWifiCredentials(RicohBleWifiCredentials& credentials, uint32_t timeoutMs);
+  bool waitForWifiCredentials(RicohBleWifiCredentials& credentials, uint32_t timeoutMs,
+                              ServiceCallback shouldCancel = nullptr);
   void disconnect();
   // Requests new connection parameters on the live link and makes them the
   // answer to any later peer update request. Completion is asynchronous;

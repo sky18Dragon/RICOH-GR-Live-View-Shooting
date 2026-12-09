@@ -440,6 +440,7 @@ rvf::UiSnapshot makeUiSnapshot() {
   snapshot.provisioningSsid = status.provisioningSsid;
   snapshot.provisioningPassword = status.provisioningPassword;
   snapshot.provisioningUrl = status.provisioningUrl;
+  snapshot.previewSetupError = status.previewSetupError;
   snapshot.errorTitle = statusUi.line1.c_str();
   snapshot.errorDetail = statusUi.line2.c_str();
   return snapshot;
@@ -700,6 +701,7 @@ public:
   }
 
   void releaseLiveViewLock() override { runtime.releaseLiveViewLock(); }
+  void onPreviewSetupFailed() override { runtime.stopKeyboardPreview(); }
 
   rvf::PreviewRenderResult renderPreviewFrame(const uint8_t* data, size_t len) override {
     return renderLivePreviewFrame(data, len);

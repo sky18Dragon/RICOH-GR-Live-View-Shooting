@@ -144,4 +144,8 @@ void AppRuntime::toggleKeyboardPreview() {
     _platform.logLine(_keyboardPreviewEnabled ? "Keyboard: LiveView on" : "Keyboard: LiveView off");
 }
 
+void AppRuntime::stopKeyboardPreview() {
+    if (_previewControl == PreviewControl::Keyboard) _keyboardPreviewEnabled = false;
+}
+
 }  // namespace rvf

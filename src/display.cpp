@@ -401,8 +401,16 @@ void DisplayUi::showWifiEntry(const String& ssid, size_t passwordLength, bool ed
 void DisplayUi::drawConnecting(const rvf::UiViewModel& view) {
 #ifdef RVF_CARDPUTER_ADV
     const bool pairing = view.scene == rvf::UiScene::Pairing;
-    drawCenteredText(pairing ? "Pairing camera" : "Connecting camera", 15, rvf::UiTheme::kWhite);
-    drawCenteredText(pairing ? "Enable pairing on the camera" : "Hold B to reset pairing",
+    const char* status = safeText(view.errorTitle);
+    const bool joiningWifi = strcmp(status, "Connecting WiFi") == 0;
+    const bool readingParams = strcmp(status, "Reading WiFi details") == 0;
+    const char* title = pairing ? "Pairing camera" : "Connecting camera";
+    if (joiningWifi) title = "Joining camera WiFi";
+    if (readingParams) title = "Reading camera WiFi details";
+    drawCenteredText(title, 15, rvf::UiTheme::kWhite);
+    if (joiningWifi) drawCenteredText(view.errorDetail, 93, rvf::UiTheme::kWhite);
+    drawCenteredText(joiningWifi || readingParams ? "V cancel preview" :
+                     (pairing ? "Camera menu: Execute Pairing" : "Hold B to reset pairing"),
                      113, rvf::UiTheme::kGray);
 #endif
     const float progress = rvf::uiSmoothStep(view.sceneProgress);
@@ -443,7 +451,12 @@ void DisplayUi::drawRemote(const rvf::UiViewModel& view) {
     drawBatteryIndicator(view);
 #ifdef RVF_CARDPUTER_ADV
     drawCenteredText("Remote shutter", 14, rvf::UiTheme::kWhite);
-    drawCenteredText("Space shoot   V view   M mirror", 112, rvf::UiTheme::kGray);
+    if (view.previewSetupError != nullptr && view.previewSetupError[0] != '\0') {
+        drawCenteredText(view.previewSetupError, 100, rvf::UiTheme::kRed);
+        drawCenteredText("Space shoot    V retry view", 117, rvf::UiTheme::kWhite);
+    } else {
+        drawCenteredText("Space shoot   V view   M mirror", 112, rvf::UiTheme::kGray);
+    }
 #endif
 }
 

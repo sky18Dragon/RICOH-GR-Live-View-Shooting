@@ -30,6 +30,7 @@ struct UiSnapshot {
     const char* provisioningSsid = nullptr;
     const char* provisioningPassword = nullptr;
     const char* provisioningUrl = nullptr;
+    const char* previewSetupError = nullptr;
     const char* errorTitle = nullptr;
     const char* errorDetail = nullptr;
 };

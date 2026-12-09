@@ -51,6 +51,7 @@ public:
     virtual void onManualWake() = 0;
     virtual void onPairingResetStarted() = 0;
     virtual void releaseLiveViewLock() = 0;
+    virtual void onPreviewSetupFailed() = 0;
 
     virtual PreviewRenderResult renderPreviewFrame(const uint8_t* data, size_t len) = 0;
 };
@@ -80,6 +81,7 @@ struct CameraStatus {
     const char* provisioningSsid = nullptr;
     const char* provisioningPassword = nullptr;
     const char* provisioningUrl = nullptr;
+    const char* previewSetupError = nullptr;
 };
 
 // One camera brand/model family. The app expresses intent (preview wanted,

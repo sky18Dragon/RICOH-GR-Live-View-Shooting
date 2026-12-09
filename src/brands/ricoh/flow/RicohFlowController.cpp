@@ -306,14 +306,12 @@ bool RicohFlowController::connectWifiAfterBleReady(const RicohFlowActions& actio
         return false;
     }
 
-    // Portrait is the BLE shutter scene. If credentials for this bound camera
-    // are already cached, keep the AP off without first enabling it only to
-    // read and cache the same values again. First pairing still falls through
-    // because it has no usable credential cache. Confirm the body is On first:
-    // a GR IV still advertises BLE after the power switch is off.
+    // Confirm the camera is on before entering BLE remote mode. The keyboard
+    // remote can run before credentials are cached.
     if (!_previewRequested &&
-        actions.hasUsableCachedWifiCredentials != nullptr &&
-        actions.hasUsableCachedWifiCredentials()) {
+        (actions.allowBleRemoteWithoutWifiCredentials ||
+         (actions.hasUsableCachedWifiCredentials != nullptr &&
+          actions.hasUsableCachedWifiCredentials()))) {
         if (actions.ensureCameraPowerReady != nullptr &&
             !actions.ensureCameraPowerReady("portrait BLE shutter")) {
             return false;
@@ -322,7 +320,9 @@ bool RicohFlowController::connectWifiAfterBleReady(const RicohFlowActions& actio
             (void)actions.deactivateCameraWifiOverBle();
         }
         transitionTo(RicohFlowState::WifiCredentialsReady,
-                     "portrait reused cached WiFi params; WLAN kept off",
+                     actions.allowBleRemoteWithoutWifiCredentials
+                         ? "BLE remote ready; WLAN kept off"
+                         : "portrait reused cached WiFi params; WLAN kept off",
                      controllerMillis());
         return false;
     }
@@ -348,6 +348,12 @@ bool RicohFlowController::connectWifiAfterBleReady(const RicohFlowActions& actio
     }
 
     if (!_previewRequested) {
+        if (actions.allowBleRemoteWithoutWifiCredentials) {
+            stopCameraWifiForPortrait(actions, false);
+            transitionTo(RicohFlowState::WifiCredentialsReady,
+                         "WiFi setup cancelled; BLE remote ready", controllerMillis());
+            return false;
+        }
         bool credentialsReady = actions.hasUsableCachedWifiCredentials != nullptr &&
                                 actions.hasUsableCachedWifiCredentials();
         if (actions.readFreshWifiCredentials != nullptr && actions.readFreshWifiCredentials()) {
@@ -398,6 +404,9 @@ bool RicohFlowController::connectWifiAfterBleReady(const RicohFlowActions& actio
             return false;
         }
         if (!_previewRequested) {
+            if (actions.allowBleRemoteWithoutWifiCredentials && actions.deactivateCameraWifiOverBle != nullptr) {
+                (void)actions.deactivateCameraWifiOverBle();
+            }
             transitionTo(RicohFlowState::WifiCredentialsReady,
                          "portrait cancelled cached WiFi connect",
                          controllerMillis());
@@ -420,7 +429,16 @@ bool RicohFlowController::connectWifiAfterBleReady(const RicohFlowActions& actio
             transitionTo(RicohFlowState::BleScan, "BLE lost waiting WiFi params", controllerMillis());
             return false;
         }
-        transitionTo(RicohFlowState::BleReady, "BLE WiFi params unavailable", controllerMillis());
+        if (actions.allowBleRemoteWithoutWifiCredentials && !_previewRequested) {
+            if (actions.deactivateCameraWifiOverBle != nullptr) {
+                (void)actions.deactivateCameraWifiOverBle();
+            }
+            transitionTo(RicohFlowState::WifiCredentialsReady,
+                         "WiFi setup paused; BLE remote ready",
+                         controllerMillis());
+        } else {
+            transitionTo(RicohFlowState::BleReady, "BLE WiFi params unavailable", controllerMillis());
+        }
         return false;
     }
 
@@ -430,6 +448,10 @@ bool RicohFlowController::connectWifiAfterBleReady(const RicohFlowActions& actio
 
     transitionTo(RicohFlowState::ConnectingWifi, "BLE returned WiFi params", controllerMillis());
     if (actions.connectFreshWifiFromProfile == nullptr || !actions.connectFreshWifiFromProfile()) {
+        if (actions.onFreshWifiConnectFailed != nullptr &&
+            actions.isBleConnected != nullptr && actions.isBleConnected()) {
+            actions.onFreshWifiConnectFailed();
+        }
         if (actions.disconnectWifi != nullptr) {
             actions.disconnectWifi();
         }
@@ -444,8 +466,12 @@ bool RicohFlowController::connectWifiAfterBleReady(const RicohFlowActions& actio
             transitionTo(RicohFlowState::BleScan, "BLE lost during WiFi connect", controllerMillis());
             return false;
         }
+        if (actions.allowBleRemoteWithoutWifiCredentials && !_previewRequested &&
+            actions.deactivateCameraWifiOverBle != nullptr) {
+            (void)actions.deactivateCameraWifiOverBle();
+        }
         transitionTo(_previewRequested ? RicohFlowState::BleReady : RicohFlowState::WifiCredentialsReady,
-                     _previewRequested ? "WiFi connect failed" : "portrait cancelled WiFi connect",
+                     _previewRequested ? "WiFi connect failed" : "WiFi setup paused; BLE remote ready",
                      controllerMillis());
         return false;
     }

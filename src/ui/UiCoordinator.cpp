@@ -135,6 +135,7 @@ void UiCoordinator::update(const UiSnapshot& snapshot,
     _view.provisioningSsid = snapshot.provisioningSsid;
     _view.provisioningPassword = snapshot.provisioningPassword;
     _view.provisioningUrl = snapshot.provisioningUrl;
+    _view.previewSetupError = snapshot.previewSetupError;
     _view.shutterOverlayActive = _shutterOverlay.active;
     _view.overlayProgress = _shutterOverlay.progress(nowMs);
     _view.hasFrame = snapshot.hasFrame;

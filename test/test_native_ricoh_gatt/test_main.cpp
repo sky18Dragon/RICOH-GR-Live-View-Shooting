@@ -413,14 +413,20 @@ void testGr4ParsesKeyValueText() {
   TEST_ASSERT_EQUAL_STRING("F0:3E:05:CE:C5:97", c.bssid.c_str());
 }
 
-void testGr4OnlyAcceptsGrLookingSsids() {
+void testGr4AcceptsACustomSsidFromTheVerifiedSsidHandle() {
   RicohWifiCredentials c;
-  mergeGr4CredentialValue(c, "ssid", bytes("HomeWiFi"));
+  mergeGr4CredentialValue(c, "security", bytes("ssid=HomeWiFi"));
   TEST_ASSERT_TRUE(c.ssid.empty());
-  mergeGr4CredentialValue(c, "ssid", bytes("ricoh_gr_x"));
-  TEST_ASSERT_EQUAL_STRING("ricoh_gr_x", c.ssid.c_str());
   mergeGr4CredentialValue(c, "ssid", bytes("GR_0123456789012345678901234567890"));  // 33 chars
-  TEST_ASSERT_EQUAL_STRING("ricoh_gr_x", c.ssid.c_str());
+  TEST_ASSERT_TRUE(c.ssid.empty());
+  mergeGr4CredentialValue(c, "ssid", bytes("My Camera"));
+  TEST_ASSERT_EQUAL_STRING("My Camera", c.ssid.c_str());
+  mergeGr4CredentialValue(c, "passphrase", bytes("somepassword"));
+  TEST_ASSERT_TRUE(c.valid);
+
+  RicohWifiCredentials quoted;
+  mergeGr4CredentialValue(quoted, "ssid", bytes("{\"ssid\": \"My Camera\"}"));
+  TEST_ASSERT_EQUAL_STRING("My Camera", quoted.ssid.c_str());
 }
 
 void testGr4FlagsAnUnreadablePassphrase() {
@@ -643,7 +649,7 @@ int main() {
   RUN_TEST(testGr3CaptureRequestNeedsCaptureInTheModeList);
   RUN_TEST(testGr4ParsesThePlainHandleValues);
   RUN_TEST(testGr4ParsesKeyValueText);
-  RUN_TEST(testGr4OnlyAcceptsGrLookingSsids);
+  RUN_TEST(testGr4AcceptsACustomSsidFromTheVerifiedSsidHandle);
   RUN_TEST(testGr4FlagsAnUnreadablePassphrase);
   RUN_TEST(testGr4BssidAndFrequencyForms);
   RUN_TEST(testGr4TextHelpersKeepArduinoStringSemantics);

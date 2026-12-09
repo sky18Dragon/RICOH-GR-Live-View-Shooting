@@ -39,6 +39,7 @@ The Cardputer Adv uses a landscape screen for selection, pairing, remote control
 - To flash over USB, switch the device off, hold G0 while plugging in a USB-C data cable, and run `pio run -e m5stack-cardputer-adv -t upload`. This writes the Adv application and partition table.
 - On first boot, use `,` and `/` to select your camera generation and `Enter` to confirm. For GR III / IIIx, enter the six-digit pairing code with the number keys. Use `Del` to correct it, `Enter` to submit and `Esc` to cancel.
 - For GR II, enable Wi-Fi on the camera. Press `Enter` on the Adv setup screen and type the camera's network name and password. Use `Tab` to switch fields and `Enter` in the password field to connect. The phone setup flow below also works.
+- GR IV live view requires the camera hotspot to use **2.4 GHz**. In the camera settings in GR WORLD, open **Wireless LAN Communication Settings** and set **Communication Bandwidth** to **2.4 GHz**. If the Adv displays `Camera WiFi not found`, check this setting and press `V` to retry. [Ricoh GR WORLD FAQ](https://www.ricoh-imaging.co.jp/english/support/qa/gr-world/)
 - Press `Space` or `A` to shoot, `V` to switch between live view and remote shooting, or `M` to mirror. Tap `B` to mirror, double-tap to switch modes, or hold it for three seconds to clear pairing. Use the side switch for power.
 
 ## Features

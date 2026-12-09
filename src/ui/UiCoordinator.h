@@ -29,6 +29,7 @@ struct UiViewModel {
     const char* provisioningSsid = nullptr;
     const char* provisioningPassword = nullptr;
     const char* provisioningUrl = nullptr;
+    const char* previewSetupError = nullptr;
     bool shouldRenderLivePreview = false;
     bool hasFrame = false;
     int8_t deviceBatteryPercent = -1;

@@ -51,6 +51,7 @@ public:
     // Resolves the preview intent and the corresponding UI mode on each refresh.
     UiOrientation applyPreviewOrientation(UiOrientation sensed);
     void toggleKeyboardPreview();
+    void stopKeyboardPreview();
 
     void requestModelSelection(CameraModelId defaultModel);
     void releaseLiveViewLock() { _liveViewLocked = false; }
