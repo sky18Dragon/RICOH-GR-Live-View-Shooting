@@ -33,7 +33,7 @@ GR III/IV 使用 BLE 完成机型识别、配对、WLAN 控制与快门，GR II 
 
 ## Cardputer Adv
 
-Cardputer Adv 的菜单、配对、遥控和取景都使用横屏。配对完成后默认开启取景，可通过键盘切换模式。上表的实机验证记录来自 StickS3。Adv 使用 96 KiB 片内 RAM 接收 JPEG 帧，并把解码结果分块写进显示缓冲。超过 96 KiB 的帧会跳过。
+Cardputer Adv 的菜单、配对、遥控和取景都使用横屏。配对完成后默认开启取景，可通过键盘切换模式。Adv 使用 64 KiB 片内 RAM 接收 JPEG 帧，并把解码结果分块写进显示缓冲。超过 64 KiB 的帧会跳过。已与 GR IV 实机验证 2.4 GHz 下的 720×480 取景。
 
 - 用 `pio run -e m5stack-cardputer-adv` 编译。将生成的 `.pio/build/m5stack-cardputer-adv/firmware.bin` 放到 FAT32 microSD 卡上，通过 M5Launcher 或 SmartBoot 安装。
 - 要通过 USB 直接烧录，关闭设备侧边电源开关，按住 G0 插入 USB-C 数据线，然后运行 `pio run -e m5stack-cardputer-adv -t upload`。直接烧录会写入 Adv 版应用和分区表。

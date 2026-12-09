@@ -404,9 +404,11 @@ void DisplayUi::drawConnecting(const rvf::UiViewModel& view) {
     const char* status = safeText(view.errorTitle);
     const bool joiningWifi = strcmp(status, "Connecting WiFi") == 0;
     const bool readingParams = strcmp(status, "Reading WiFi details") == 0;
+    const bool openingPreview = strcmp(status, "Starting LiveView") == 0;
     const char* title = pairing ? "Pairing camera" : "Connecting camera";
     if (joiningWifi) title = "Joining camera WiFi";
     if (readingParams) title = "Reading camera WiFi details";
+    if (openingPreview) title = "Opening live view";
     drawCenteredText(title, 15, rvf::UiTheme::kWhite);
     if (joiningWifi) drawCenteredText(view.errorDetail, 93, rvf::UiTheme::kWhite);
     drawCenteredText(joiningWifi || readingParams ? "V cancel preview" :

@@ -562,11 +562,17 @@ void applyBleWifiCredentials(const RicohBleWifiCredentials& credentials, const c
 }
 
 void scheduleWifiCacheRefresh() {
+#ifdef RVF_CARDPUTER_ADV
+  // A successful STA association verifies the cached credentials. The next
+  // failed join can refresh them before starting a stream.
+  return;
+#else
   if (storedCameraIsWifiOnly() || !bleCamera.isConnected() || cameraProfile.bleAddress.length() == 0) {
     return;
   }
   wifiCacheRefresh.pending = true;
   wifiCacheRefresh.after = millis() + WIFI_CACHE_REFRESH_DELAY_MS;
+#endif
 }
 
 void refreshWifiCacheIfDue() {
@@ -634,6 +640,9 @@ void applyDefaultProfile() {
 
 bool serviceButtonsDuringBleOperation();
 void refreshPropsIfDue(bool force = false);
+#ifdef RVF_CARDPUTER_ADV
+void pausePreviewAfterSetupError(const String& detail);
+#endif
 
 bool readCameraOperationModeWithRetries() {
   const uint8_t modeRetries = RICOH_BLE_OPERATION_MODE_READ_RETRIES == 0 ? 1 : RICOH_BLE_OPERATION_MODE_READ_RETRIES;
@@ -1525,8 +1534,17 @@ bool connectWifiFromProfile(bool forceStatus, bool requireBleAnchor = false, uin
                 static_cast<unsigned>(cameraProfile.wifi.frequencyMhz));
 
   bool connected = false;
-  const uint8_t channel = cameraProfile.wifi.channel;
-  const uint32_t hintLimit = knownCameraProtocol().capabilities.wifiChannelChangesOnRestart
+  const bool changingChannel = knownCameraProtocol().capabilities.wifiChannelChangesOnRestart;
+  const char* bssid = cameraProfile.wifi.bssid.c_str();
+  uint8_t channel = cameraProfile.wifi.channel;
+#ifdef RVF_CARDPUTER_ADV
+  // The GR IV reports a placeholder channel and can select a new one on each WLAN start.
+  if (changingChannel) {
+    channel = 0;
+    bssid = nullptr;
+  }
+#endif
+  const uint32_t hintLimit = changingChannel
                                  ? WIFI_UNSTABLE_CHANNEL_HINT_CONNECT_TIMEOUT_MS
                                  : WIFI_CHANNEL_HINT_CONNECT_TIMEOUT_MS;
   const uint32_t hintTimeout = hintLimit < totalTimeoutMs ? hintLimit : totalTimeoutMs;
@@ -1534,7 +1552,7 @@ bool connectWifiFromProfile(bool forceStatus, bool requireBleAnchor = false, uin
   if (channel != 0) {
     connected = wifiPreview.connectWifi(cameraProfile.wifi.ssid.c_str(),
                                         cameraProfile.wifi.passphrase.c_str(),
-                                        cameraProfile.wifi.bssid.c_str(),
+                                        bssid,
                                         channel,
                                         hintTimeout,
                                         requireBleAnchor ? cameraWifiConnectGuard : nullptr)
@@ -1550,7 +1568,7 @@ bool connectWifiFromProfile(bool forceStatus, bool requireBleAnchor = false, uin
                     static_cast<unsigned long>(fallbackTimeout));
       connected = wifiPreview.connectWifi(cameraProfile.wifi.ssid.c_str(),
                                           cameraProfile.wifi.passphrase.c_str(),
-                                          cameraProfile.wifi.bssid.c_str(),
+                                          bssid,
                                           0,
                                           fallbackTimeout,
                                           requireBleAnchor ? cameraWifiConnectGuard : nullptr)
@@ -1559,7 +1577,7 @@ bool connectWifiFromProfile(bool forceStatus, bool requireBleAnchor = false, uin
   } else {
     connected = wifiPreview.connectWifi(cameraProfile.wifi.ssid.c_str(),
                                         cameraProfile.wifi.passphrase.c_str(),
-                                        cameraProfile.wifi.bssid.c_str(),
+                                        bssid,
                                         0,
                                         totalTimeoutMs,
                                         requireBleAnchor ? cameraWifiConnectGuard : nullptr)
@@ -1581,6 +1599,7 @@ void showStartingLiveViewForController() {
   showStatusIfChanged("Starting LiveView", grWifi.localIPString(), cameraProps.model, cameraProps.battery, true);
 }
 
+#ifndef RVF_CARDPUTER_ADV
 void selectLiveViewResolutionFromProps() {
   String listText;
   for (size_t i = 0; i < cameraProps.resoCount; ++i) {
@@ -1631,9 +1650,17 @@ void applyLiveViewSpotFocusSetting() {
   cameraProps.focusSetting = LIVEVIEW_SPOT_FOCUS_SETTING;
   Serial.println("HTTP: LiveView focusSetting=spot");
 }
+#endif
 
 bool openLiveViewForController() {
   grApi.setLiveViewMaxFps(storedCameraProtocol().liveViewWithoutMaxFps ? 0 : LIVEVIEW_MAX_FPS);
+#ifdef RVF_CARDPUTER_ADV
+  constexpr uint32_t internalHeap = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+  Serial.printf("LiveView: requesting stream channel=%u gateway=%s free_internal=%u largest_internal=%u\n",
+                static_cast<unsigned>(grWifi.channel()), WiFi.gatewayIP().toString().c_str(),
+                static_cast<unsigned>(heap_caps_get_free_size(internalHeap)),
+                static_cast<unsigned>(heap_caps_get_largest_free_block(internalHeap)));
+#else
   if (storedCameraProtocol().fixedModelLabel == nullptr) {
     if (!cameraProps.ok) {
       // One props read before the stream opens supplies resoList, model and
@@ -1648,6 +1675,7 @@ bool openLiveViewForController() {
   // R-Core: PUT focusSetting in the body before GET /v1/liveview. A second
   // HTTP command while MJPEG is flowing drops GR III's keep-alive.
   applyLiveViewSpotFocusSetting();
+#endif
   const rvf::Result previewResult = wifiPreview.startPreview();
   if (previewResult.failed()) {
     return false;
@@ -1657,6 +1685,11 @@ bool openLiveViewForController() {
 
 void onLiveViewOpenFailedForController() {
   Serial.printf("LiveView: open failed: %s\n", wifiPreview.lastError().c_str());
+#ifdef RVF_CARDPUTER_ADV
+  if (bleCamera.isConnected() && !storedCameraIsWifiOnly()) {
+    pausePreviewAfterSetupError("Could not open live view");
+  }
+#endif
   showStatusIfChanged("LiveView failed", wifiPreview.lastError(), "Back to BLE scan", "", true);
 }
 
@@ -2131,12 +2164,18 @@ bool connectCachedWifiFromProfileForController() {
     delay(WIFI_CACHED_CONNECT_GRACE_MS);
     yield();
   }
+  uint32_t timeoutMs = WIFI_CACHED_CONNECT_TIMEOUT_MS;
+#ifdef RVF_CARDPUTER_ADV
+  if (knownCameraProtocol().capabilities.wifiChannelChangesOnRestart) {
+    timeoutMs = WIFI_CONNECT_FULL_SCAN_KICK_MS + WIFI_CONNECT_KICK_MIN_REMAINING_MS;
+  }
+#endif
   Serial.printf("WiFi cache: trying cached params ssid='%s' bssid='%s' channel=%u short_timeout=%lums\n",
                 cameraProfile.wifi.ssid.c_str(),
                 cameraProfile.wifi.bssid.c_str(),
                 static_cast<unsigned>(cameraProfile.wifi.channel),
-                static_cast<unsigned long>(WIFI_CACHED_CONNECT_TIMEOUT_MS));
-  return connectWifiFromProfile(true, true, WIFI_CACHED_CONNECT_TIMEOUT_MS, false);
+                static_cast<unsigned long>(timeoutMs));
+  return connectWifiFromProfile(true, true, timeoutMs, false);
 }
 
 void onCachedWifiConnectedForController() {
@@ -2149,7 +2188,7 @@ void onCachedWifiConnectFailedForController() {
 }
 
 #ifdef RVF_CARDPUTER_ADV
-void pausePreviewAfterWifiError(const String& detail) {
+void pausePreviewAfterSetupError(const String& detail) {
   if (flowController.previewRequested() && !key2PairingResetRequested) {
     strlcpy(previewSetupError, detail.c_str(), sizeof(previewSetupError));
     constexpr uint32_t internalHeap = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
@@ -2163,8 +2202,8 @@ void pausePreviewAfterWifiError(const String& detail) {
 
 void onFreshWifiConnectFailedForController() {
   const String status = grWifi.statusText();
-  pausePreviewAfterWifiError(status == "NO_SSID" ? String("Camera WiFi not found")
-                                                 : String("WiFi join failed: ") + status);
+  pausePreviewAfterSetupError(status == "NO_SSID" ? String("Camera WiFi not found")
+                                                  : String("WiFi join failed: ") + status);
 }
 #endif
 
@@ -2191,7 +2230,7 @@ bool readFreshWifiCredentialsForController() {
       pendingFreshWifiCredentials, RICOH_BLE_WIFI_CREDENTIAL_WAIT_MS, shouldCancel);
   if (wifiCredentialsResult.failed()) {
 #ifdef RVF_CARDPUTER_ADV
-    pausePreviewAfterWifiError(bleCamera.lastError());
+    pausePreviewAfterSetupError(bleCamera.lastError());
 #endif
     showStatusIfChanged("BLE WiFi params", bleCamera.lastError(), "Back to BLE_READY", "", true);
     return false;
@@ -2311,7 +2350,11 @@ void refreshPropsIfDue(bool force) {
     }
     deferredPropsRefreshAfter = 0;
   }
+#ifdef RVF_CARDPUTER_ADV
+  if (!force && lastPropsAt != 0 && (now - lastPropsAt) < PROPS_REFRESH_INTERVAL_MS) {
+#else
   if (!force && cameraProps.ok && (now - lastPropsAt) < PROPS_REFRESH_INTERVAL_MS) {
+#endif
     return;
   }
   if (!force && cameraProps.ok && bleCamera.isConnected() && bleCamera.batteryLevel() >= 0) {
@@ -2323,6 +2366,9 @@ void refreshPropsIfDue(bool force) {
     return;
   }
 
+#ifdef RVF_CARDPUTER_ADV
+  lastPropsAt = now;
+#endif
   CameraProps nextProps;
   if (wifiPreview.fetchProps(nextProps, PROPS_TIMEOUT_MS).ok()) {
     cameraProps = nextProps;

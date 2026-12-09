@@ -33,7 +33,7 @@ See the [project architecture](docs/project_overview.md), [BLE protocol notes](d
 
 ## Cardputer Adv
 
-The Cardputer Adv uses a landscape screen for selection, pairing, remote control, and live view. Live view starts enabled after pairing and can be toggled with the keyboard. The hardware verification in the table above applies to the StickS3. The Adv build receives JPEG frames in a 96 KiB internal-RAM buffer and decodes in blocks into the display buffer. It skips frames larger than 96 KiB.
+The Cardputer Adv uses a landscape screen for selection, pairing, remote control, and live view. Live view starts enabled after pairing and can be toggled with the keyboard. The Adv build receives JPEG frames in a 64 KiB internal-RAM buffer and decodes in blocks into the display buffer. It skips frames larger than 64 KiB. Continuous 720×480 live view over 2.4 GHz was verified on a GR IV.
 
 - Build with `pio run -e m5stack-cardputer-adv`. Copy `.pio/build/m5stack-cardputer-adv/firmware.bin` onto a FAT32 microSD card to install it with M5Launcher or SmartBoot.
 - To flash over USB, switch the device off, hold G0 while plugging in a USB-C data cable, and run `pio run -e m5stack-cardputer-adv -t upload`. This writes the Adv application and partition table.

@@ -138,6 +138,9 @@ bool RicohFlowController::runCameraFlowOnce(const RicohFlowActions& actions, uin
 #endif
                 return true;
             }
+            if (_state == RicohFlowState::WifiCredentialsReady) {
+                return true;
+            }
 
             if (actions.isBleConnected != nullptr && actions.isBleConnected()) {
                 return resumeFromBleReady(actions, "LiveView unavailable");
@@ -210,6 +213,9 @@ bool RicohFlowController::resumeFromBleReady(const RicohFlowActions& actions, co
             if (startLiveView(actions)) {
                 return true;
             }
+            if (_state == RicohFlowState::WifiCredentialsReady) {
+                return true;
+            }
 
             if (actions.disconnectWifiLiveViewToBleReady != nullptr) {
                 actions.disconnectWifiLiveViewToBleReady("LiveView retry from BLE_READY");
@@ -270,6 +276,9 @@ bool RicohFlowController::resumeFromWifiCredentialsReady(const RicohFlowActions&
         actions.onFreshWifiConnected();
     }
     if (startLiveView(actions)) {
+        return true;
+    }
+    if (_state == RicohFlowState::WifiCredentialsReady && !_previewRequested) {
         return true;
     }
 
@@ -497,6 +506,13 @@ bool RicohFlowController::startLiveView(const RicohFlowActions& actions) {
     if (actions.openLiveView == nullptr || !actions.openLiveView()) {
         if (actions.onLiveViewOpenFailed != nullptr) {
             actions.onLiveViewOpenFailed();
+        }
+        if (actions.allowBleRemoteWithoutWifiCredentials && !_previewRequested &&
+            actions.isBleConnected != nullptr && actions.isBleConnected()) {
+            stopCameraWifiForPortrait(actions, false);
+            transitionTo(RicohFlowState::WifiCredentialsReady,
+                         "LiveView setup paused; BLE remote ready",
+                         controllerMillis());
         }
         return false;
     }

@@ -1128,6 +1128,11 @@ public:
     } else if (_shouldCancel != nullptr && handle == RICOH_BLE_GR4_WLAN_PASSPHRASE_HANDLE) {
       _keyReadBytes = value.size();
       _keyReadError = text;
+    } else if (_shouldCancel != nullptr && handle == RICOH_BLE_GR4_WLAN_FREQUENCY_HANDLE && ok) {
+      Serial.printf("BLE WLAN frequency: bytes=%u first=%02X second=%02X\n",
+                    static_cast<unsigned>(value.size()),
+                    value.empty() ? 0U : static_cast<unsigned>(value[0]),
+                    value.size() < 2 ? 0U : static_cast<unsigned>(value[1]));
     }
     error = text.c_str();
     return ok;
