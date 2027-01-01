@@ -2,6 +2,8 @@
 
 #include <Arduino.h>
 
+#include "brands/CameraBrandSelection.h"
+
 #ifndef GR2_PROVISIONING_AP_PREFIX
 #define GR2_PROVISIONING_AP_PREFIX "GR-II-Setup-"
 #endif
@@ -147,7 +149,11 @@ constexpr uint8_t FIRST_BOOT_BLE_PAIRING_ATTEMPTS = 12;
 #endif
 constexpr uint32_t SERIAL_BOOT_WAIT_MS = RVF_SERIAL_BOOT_WAIT_MS;
 constexpr uint32_t SERIAL_BAUD = 115200;
+#if RVF_BRAND_FUJIFILM
+constexpr const char* FIRMWARE_BANNER = "Fujifilm X100VI StickS3 Remote Viewfinder V2";
+#else
 constexpr const char* FIRMWARE_BANNER = "RICOH GR StickS3 Remote Viewfinder V2";
+#endif
 constexpr const char* FIRMWARE_BOOT_MESSAGE = "V2 booting...";
 constexpr uint32_t CAMERA_POWER_OFF_COOLDOWN_MS = 15000;
 constexpr uint32_t CAMERA_POWER_OFF_PROBE_BACKOFF_MS = 8000;
@@ -180,9 +186,11 @@ constexpr uint32_t RICOH_BLE_WIFI_CREDENTIAL_WAIT_MS = 10000;
 constexpr uint32_t RICOH_BLE_WIFI_CREDENTIAL_POLL_MS = 500;
 constexpr uint8_t WIFI_OPEN_ATTEMPTS = 3;
 
+#if RVF_BRAND_RICOH
 #include "brands/ricoh/common/RicohBleUuids.h"
 #include "brands/ricoh/gr3/Gr3BleConfig.h"
 #include "brands/ricoh/gr4/Gr4BleConfig.h"
+#endif
 
 #ifndef RICOH_BLE_GATT_DIAGNOSTICS
 #define RICOH_BLE_GATT_DIAGNOSTICS 0

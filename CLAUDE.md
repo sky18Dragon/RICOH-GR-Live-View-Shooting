@@ -28,8 +28,12 @@ platformio device monitor      # 串口日志（monitor_speed=115200）
 platformio test -e native      # host-side 纯逻辑单元测试
 platformio run -e sticks3-ricoh-gr3   # 只含 GR III 系列的固件（sticks3-ricoh-gr2 / gr4 同理）
 platformio test -e native-gr4  # 单型号构建下的型号选择测试（native-gr2 / gr3 同理）
-python scripts/check_model_includes.py  # 型号目录 include 规则
+platformio run -e sticks3-fuji-x100vi   # 富士 X100VI 固件（配对、重连、竖屏蓝牙快门、横屏连续预览与 Wi-Fi 快门已实机验证）
+platformio test -e native-fuji-x100vi   # 富士驱动测试
+python scripts/check_model_includes.py  # 型号 / 品牌目录 include 规则
 ```
+
+编译期选品牌：`RVF_BRAND_RICOH` / `RVF_BRAND_FUJIFILM`，每个固件只能选一个，默认理光（见 `src/brands/CameraBrandSelection.h`）；`src/brands/ActiveCameraDriver.h` 据此给 `main.cpp` 提供驱动类型。理光固件排除 `brands/fujifilm/`，富士固件排除全部理光源码。
 
 编译期选型号：`RVF_RICOH_GR2/GR3/GR4`（默认全开，见 `src/brands/ricoh/RicohModelSelection.h`）。依赖版本已固定为实机验证版本（M5GFX 0.2.25 / M5Unified 0.2.18 / M5PM1 1.0.7），升级需重新实机回归。
 
@@ -45,6 +49,7 @@ python scripts/check_model_includes.py  # 型号目录 include 规则
 | --- | --- |
 | `src/camera/` | `ICameraDriver`（App → 相机驱动）/ `ICameraHost`（驱动 → 显示与输入）/ `CameraStatus` / `CameraPhase`（品牌无关连接阶段）/ `CameraRegistry`（配对引导机型列表） |
 | `src/brands/ricoh/` | `RicohDriver`：理光完整工作流（BLE 唤醒、电源门控、保护态、Wi-Fi 凭据缓存、LiveView、快门、GR II 配网），由 `main.cpp` 迁入 |
+| `src/brands/fujifilm/` | X100VI（固件 ≥ 1.30 的安全蓝牙协议）。横屏连续预览；**预览期间相机会确认蓝牙快门但不拍照**，所以横屏快门走 PTP `0x100E`，竖屏走蓝牙。每拍一张必须用 `0x9022` 取走照片预览，否则画面停住、约 10 s 后断线。转竖屏 1.5 s 后关闭预览，并等相机报告热点关闭（约 5 s）才允许蓝牙快门，之前按下会被确认但不拍照。预览期间等待指令应答时不能停读视频（`FujiPtpSession::service()` 不阻塞）。`FujiDriver`：配对/重连/快门状态机，只依赖 `IFujiLink`、`IFujiLiveView`、`IFujiCameraStore`；`FujiProtocol`：广播解析、握手应答、快门指令（可本机测试）；`FujiBleClient`：NimBLE 实现；`FujiPtpSession`：PTP/IP 握手、启动取景、快门、解析视频帧（可本机测试）；`FujiWifiLiveView`：Wi-Fi / TCP 实现；`FujiCameraStore`：NVS `cam.fuji`；`FujiDeviceDriver`：把以上组装给 `main.cpp` |
 | `src/app/` | `AppRuntime`：品牌无关的应用逻辑（主循环一轮、按键分发、配对引导、LiveView 锁、预览意图），经 `IAppPlatform` 调用设备能力；native 用 `SimCameraDriver` 测试 |
 | `src/brands/ricoh/flow/` | `RicohFlowController` 理光工作流状态机（原 `app/AppController`），经 `RicohFlowActions` 回调驱动 `RicohDriver` 中的具体动作；`RicohFlowState` 由 `ricohCameraPhase()` 映射为 `CameraPhase` |
 | `src/core/` | `AppMessage`/`AppEvent`、`Logger`、`Result`、`PeriodicTask` |
