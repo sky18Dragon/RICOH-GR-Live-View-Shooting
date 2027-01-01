@@ -23,6 +23,8 @@ jobs:
           - sticks3-ricoh-gr2
           - sticks3-ricoh-gr3
           - sticks3-ricoh-gr4
+          # Other brands; building them is the cross-brand coupling check.
+          - sticks3-fuji-x100vi
 
     steps:
       - name: Checkout
@@ -95,3 +97,7 @@ jobs:
           platformio test -e native-gr2
           platformio test -e native-gr3
           platformio test -e native-gr4
+
+      - name: Run Fujifilm driver tests
+        run: |
+          platformio test -e native-fuji-x100vi

@@ -12,7 +12,7 @@
 #include "jpeg_decoder.h"
 #include "platform/AppSettingsStore.h"
 #include "app/AppRuntime.h"
-#include "brands/ricoh/RicohDriver.h"
+#include "brands/ActiveCameraDriver.h"
 #include "camera/ICameraDriver.h"
 #include "services/PreviewFrameBuffer.h"
 #include "supervisor/SystemSupervisor.h"
@@ -30,8 +30,8 @@ Buttons buttons;
 JpegDecoder decoder;
 AppSettingsStore settingsStore;
 M5PM1 stickPower;
-rvf::RicohDriver ricohDriver;
-rvf::ICameraDriver& camera = ricohDriver;
+rvf::ActiveCameraDriver cameraDriver;
+rvf::ICameraDriver& camera = cameraDriver;
 
 // StickS3 side of the app: buttons, screen, power and serial log.
 class AppPlatform : public rvf::IAppPlatform {

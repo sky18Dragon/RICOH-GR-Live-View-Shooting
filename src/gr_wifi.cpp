@@ -101,16 +101,17 @@ bool parseBssid(const char* text, uint8_t out[6]) {
 }  // namespace
 
 void GrWifi::begin() {
-  WiFi.mode(WIFI_STA);
-  // BLE + Wi-Fi coexistence on ESP32-S3 requires modem sleep. Disabling it
-  // after BLE has been started can abort inside the Wi-Fi stack.
-  WiFi.setSleep(true);
-  WiFi.setAutoReconnect(true);
+  // Before WiFi.mode(): it starts a task that walks the same unguarded list.
   if (!g_wifiEventRegistered) {
     WiFi.onEvent(onWifiStaConnected, ARDUINO_EVENT_WIFI_STA_CONNECTED);
     WiFi.onEvent(onWifiStaDisconnected, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
     g_wifiEventRegistered = true;
   }
+  WiFi.mode(WIFI_STA);
+  // BLE + Wi-Fi coexistence on ESP32-S3 requires modem sleep. Disabling it
+  // after BLE has been started can abort inside the Wi-Fi stack.
+  WiFi.setSleep(true);
+  WiFi.setAutoReconnect(true);
   applyLinkTuning("begin");
   _lastStatus = WiFi.status();
 }

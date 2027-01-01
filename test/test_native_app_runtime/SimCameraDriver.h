@@ -88,11 +88,12 @@ public:
     explicit FakeAppPlatform(std::vector<std::string>& calls) : _calls(calls) {}
 
     ButtonEvents nextButtons;
+    uint32_t now = 1000;
     bool powerButtonHoldResult = false;
     ButtonEvents lastRefreshInput;
     std::string logText;
 
-    uint32_t nowMs() override { return 1000; }
+    uint32_t nowMs() override { return now; }
     ButtonEvents pollButtons() override {
         _calls.push_back("platform.pollButtons");
         const ButtonEvents events = nextButtons;
